@@ -111,7 +111,7 @@ export async function webhookRoutes(app: FastifyInstance): Promise<void> {
 
     let event: Stripe.Event
     try {
-      const stripe = new Stripe(process.env.STRIPE_SECRET_KEY ?? '', { apiVersion: '2024-11-20.acacia' })
+      const stripe = new Stripe(process.env.STRIPE_SECRET_KEY ?? '', { apiVersion: '2025-02-24.acacia' })
       event = stripe.webhooks.constructEvent(rawBody, sig, config.stripeWebhookSecret)
     } catch (err) {
       return reply.code(400).send({ error: `Webhook signature verification failed: ${(err as Error).message}` })

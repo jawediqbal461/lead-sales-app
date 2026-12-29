@@ -69,7 +69,7 @@ export class MailerService {
     }
 
     if (options.inReplyTo) {
-      msgOptions['In-Reply-To'] = options.inReplyTo
+      msgOptions.inReplyTo = options.inReplyTo
       msgOptions.references = options.references ?? options.inReplyTo
     }
 

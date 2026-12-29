@@ -30,7 +30,7 @@ async function start(): Promise<void> {
   // Raw body for webhook signature verification
   app.addContentTypeParser('application/json', { parseAs: 'buffer' }, (req, body, done) => {
     try {
-      ;(req as typeof req & { rawBody: Buffer }).rawBody = body
+      ;(req as typeof req & { rawBody: Buffer<ArrayBufferLike> }).rawBody = body as Buffer<ArrayBufferLike>
       done(null, JSON.parse(body.toString()))
     } catch (err) {
       done(err as Error, undefined)

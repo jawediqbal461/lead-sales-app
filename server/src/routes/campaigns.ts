@@ -64,8 +64,8 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
       total: campaign.leads.length,
       verified: campaign.leads.filter((l) => l.funnelStage !== FunnelStage.NEW).length,
       valid: campaign.leads.filter((l) => l.emailStatus === EmailStatus.VALID).length,
-      contacted: campaign.leads.filter((l) => [FunnelStage.CONTACTED, FunnelStage.REPLIED, FunnelStage.BOOKED, FunnelStage.CONVERTED].includes(l.funnelStage)).length,
-      replied: campaign.leads.filter((l) => [FunnelStage.REPLIED, FunnelStage.BOOKED, FunnelStage.CONVERTED].includes(l.funnelStage)).length,
+      contacted: campaign.leads.filter((l) => (['CONTACTED', 'REPLIED', 'BOOKED', 'CONVERTED'] as string[]).includes(l.funnelStage)).length,
+      replied: campaign.leads.filter((l) => (['REPLIED', 'BOOKED', 'CONVERTED'] as string[]).includes(l.funnelStage)).length,
       converted: campaign.leads.filter((l) => l.funnelStage === FunnelStage.CONVERTED).length,
     }
 

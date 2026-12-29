@@ -40,7 +40,7 @@ async function pollInbox(inboxId: string): Promise<void> {
 
       for await (const msg of messages) {
         const fromEmail = msg.envelope?.from?.[0]?.address?.toLowerCase()
-        const inReplyTo = msg.headers?.get('in-reply-to') ?? ''
+        const inReplyTo = (msg.headers as Map<string, string> | undefined)?.get('in-reply-to') ?? ''
         const subject = msg.envelope?.subject ?? ''
         const bodyBuffer = msg.source
         const bodyText = bodyBuffer ? bodyBuffer.toString('utf8').slice(0, 3000) : ''
@@ -106,8 +106,8 @@ async function pollInbox(inboxId: string): Promise<void> {
         })
 
         // Send Telegram alert for actionable intents
-        const alertableIntents = [AiIntent.INTERESTED, AiIntent.OBJECTION, AiIntent.PRICE_QUERY]
-        if (alertableIntents.includes(classification.intent)) {
+        const alertableIntents: string[] = [AiIntent.INTERESTED, AiIntent.OBJECTION, AiIntent.PRICE_QUERY]
+        if (alertableIntents.includes(classification.intent as string)) {
           const telegramMsgId = await sendReplyAlert({
             replyId: replyRecord.id,
             businessName: lead.businessName,
