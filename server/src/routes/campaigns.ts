@@ -3,8 +3,11 @@ import { z } from 'zod'
 import { prisma } from '../lib/prisma'
 import { logger } from '../lib/logger'
 import { scrapeQueue, aiCopyQueue, sendQueue } from '../workers/queues'
-import { CampaignStatus, EmailStatus, FunnelStage, SequenceStatus } from '@prisma/client'
+import { CampaignStatus, EmailStatus, FunnelStage, SequenceStatus, GenerationMode } from '@prisma/client'
 import { config } from '../config'
+import axios from 'axios'
+import * as cheerio from 'cheerio'
+import { geminiService } from '../services/gemini'
 
 const CreateCampaignSchema = z.object({
   name: z.string().min(1),
@@ -183,6 +186,78 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
 
     logger.info({ campaignId: id, queued }, 'Gate #2 passed — campaign launched')
     return { success: true, message: `Campaign launched. ${queued} leads queued for outreach.` }
+  })
+
+  // AI Blueprint: Generate campaign from site URL
+  app.post('/api/campaigns/from-site', async (req, reply) => {
+    const { url } = req.body as { url: string }
+    if (!url) return reply.code(400).send({ error: 'URL required' })
+
+    // Crawl the site
+    const pagesToTry = ['', '/about', '/pricing', '/features']
+    let siteText = ''
+    for (const path of pagesToTry) {
+      try {
+        const fullUrl = url.replace(/\/$/, '') + path
+        const res = await axios.get(fullUrl, { timeout: 10000, headers: { 'User-Agent': 'Mozilla/5.0' } })
+        const $ = cheerio.load(res.data as string)
+        $('script, style, nav, footer, header').remove()
+        const text = $('body').text().replace(/\s+/g, ' ').trim().slice(0, 3000)
+        siteText += `\n\n[${path || '/'}]\n${text}`
+        if (siteText.length > 6000) break
+      } catch {
+        // skip page if unreachable
+      }
+    }
+
+    if (!siteText.trim()) {
+      return reply.code(422).send({ error: 'Could not fetch site content. Check the URL and try again.' })
+    }
+
+    const blueprint = await geminiService.generateCampaignBlueprint(siteText, url)
+
+    const campaign = await prisma.campaign.create({
+      data: {
+        name: blueprint.campaign_name,
+        niche: blueprint.icp,
+        location: 'Global',
+        offerPrompt: blueprint.offer_summary,
+        status: CampaignStatus.DRAFT_BLUEPRINT,
+        generationMode: GenerationMode.AI_SITE,
+        sourceUrl: url,
+        aiBriefJson: blueprint as object,
+      },
+    })
+
+    logger.info({ campaignId: campaign.id, url }, 'AI blueprint generated')
+    return reply.code(201).send({ campaign_id: campaign.id, blueprint })
+  })
+
+  // Approve blueprint → move to REVIEW_LEADS
+  app.post<{ Params: { id: string } }>('/api/campaigns/:id/approve-blueprint', async (req, reply) => {
+    const { id } = req.params
+    const updates = req.body as Partial<{ name: string; niche: string; offerPrompt: string; aiBriefJson: object }>
+
+    const campaign = await prisma.campaign.findUnique({ where: { id } })
+    if (!campaign) return reply.code(404).send({ error: 'Campaign not found' })
+    if (campaign.status !== CampaignStatus.DRAFT_BLUEPRINT) {
+      return reply.code(400).send({ error: 'Campaign is not in DRAFT_BLUEPRINT status' })
+    }
+
+    const updated = await prisma.campaign.update({
+      where: { id },
+      data: {
+        ...(updates.name && { name: updates.name }),
+        ...(updates.niche && { niche: updates.niche }),
+        ...(updates.offerPrompt && { offerPrompt: updates.offerPrompt }),
+        ...(updates.aiBriefJson && { aiBriefJson: updates.aiBriefJson }),
+        status: CampaignStatus.REVIEW_LEADS,
+      },
+    })
+
+    await scrapeQueue.add('scrape', { campaignId: id }, { attempts: 3, backoff: { type: 'exponential', delay: 10000 } })
+    logger.info({ campaignId: id }, 'Blueprint approved, scrape queued')
+    return updated
   })
 
   // Update campaign (pause/resume)

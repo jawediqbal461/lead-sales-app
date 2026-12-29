@@ -5,6 +5,42 @@ export const api = axios.create({
   headers: { 'Content-Type': 'application/json' },
 })
 
+// Auth token helpers
+export const getToken = () => localStorage.getItem('lf_token')
+export const setToken = (t: string) => localStorage.setItem('lf_token', t)
+export const clearToken = () => localStorage.removeItem('lf_token')
+export const isAuthenticated = () => !!getToken()
+
+// Attach token to every request
+api.interceptors.request.use((cfg) => {
+  const token = getToken()
+  if (token) cfg.headers.Authorization = `Bearer ${token}`
+  return cfg
+})
+
+// Redirect to /login on 401
+api.interceptors.response.use(
+  (r) => r,
+  (err) => {
+    if (err?.response?.status === 401) {
+      clearToken()
+      window.location.href = '/login'
+    }
+    return Promise.reject(err)
+  }
+)
+
+// Auth
+export const login = (email: string, password: string) =>
+  api.post('/auth/login', { email, password }).then((r) => r.data)
+export const getMe = () => api.get('/auth/me').then((r) => r.data)
+
+// AI Blueprint
+export const createFromSite = (url: string) =>
+  api.post('/campaigns/from-site', { url }).then((r) => r.data)
+export const approveBlueprint = (id: string, data: unknown) =>
+  api.post(`/campaigns/${id}/approve-blueprint`, data).then((r) => r.data)
+
 // Campaigns
 export const getCampaigns = () => api.get('/campaigns').then((r) => r.data)
 export const getCampaign = (id: string) => api.get(`/campaigns/${id}`).then((r) => r.data)

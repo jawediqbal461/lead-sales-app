@@ -1,6 +1,7 @@
 import React from 'react'
-import { NavLink } from 'react-router-dom'
-import { LayoutDashboard, Megaphone, Users, FileText, MessageSquare, Mail, Zap } from 'lucide-react'
+import { NavLink, useNavigate } from 'react-router-dom'
+import { LayoutDashboard, Megaphone, Users, FileText, MessageSquare, Mail, Zap, LogOut } from 'lucide-react'
+import { clearToken } from '../../api/client'
 
 const navItems = [
   { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
@@ -12,6 +13,8 @@ const navItems = [
 ]
 
 export function Sidebar() {
+  const navigate = useNavigate()
+  const handleLogout = () => { clearToken(); navigate('/login') }
   return (
     <aside className="w-56 min-h-screen bg-gray-900 flex flex-col">
       <div className="p-5 border-b border-gray-700 flex items-center gap-2">
@@ -42,8 +45,14 @@ export function Sidebar() {
           </NavLink>
         ))}
       </nav>
-      <div className="p-4 border-t border-gray-700">
-        <div className="text-xs text-gray-500">v1.0.0</div>
+      <div className="p-4 border-t border-gray-700 space-y-2">
+        <button
+          onClick={handleLogout}
+          className="flex items-center gap-2 text-gray-400 hover:text-white text-xs w-full px-2 py-1 rounded hover:bg-gray-800 transition-colors"
+        >
+          <LogOut size={14} /> Sign Out
+        </button>
+        <div className="text-xs text-gray-600">v1.0.0</div>
       </div>
     </aside>
   )

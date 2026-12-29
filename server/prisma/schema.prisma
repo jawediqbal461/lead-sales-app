@@ -7,21 +7,45 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  role         UserRole @default(ADMIN)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@map("users")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+}
+
 model Campaign {
-  id          String         @id @default(cuid())
-  name        String
-  niche       String
-  location    String
-  offerPrompt String         @map("offer_prompt")
-  status      CampaignStatus @default(DRAFT)
-  dailyLimit  Int            @default(20) @map("daily_limit")
-  createdAt   DateTime       @default(now()) @map("created_at")
-  leads       Lead[]
+  id             String         @id @default(cuid())
+  name           String
+  niche          String
+  location       String
+  offerPrompt    String         @map("offer_prompt")
+  status         CampaignStatus @default(DRAFT)
+  dailyLimit     Int            @default(20) @map("daily_limit")
+  sourceUrl      String?        @map("source_url")
+  generationMode GenerationMode @default(MANUAL) @map("generation_mode")
+  aiBriefJson    Json?          @map("ai_brief_json")
+  createdAt      DateTime       @default(now()) @map("created_at")
+  leads          Lead[]
 
   @@map("campaigns")
 }
 
+enum GenerationMode {
+  AI_SITE
+  MANUAL
+}
+
 enum CampaignStatus {
+  DRAFT_BLUEPRINT
   DRAFT
   REVIEW_LEADS
   REVIEW_COPY

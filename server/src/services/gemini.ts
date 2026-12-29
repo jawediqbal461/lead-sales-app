@@ -3,6 +3,24 @@ import { config } from '../config'
 import { logger } from '../lib/logger'
 import { AiIntent } from '@prisma/client'
 
+export interface CampaignBlueprint {
+  campaign_name: string
+  icp: string
+  search_queries: string[]
+  offer_summary: string
+  angle: string
+  cta_type: string
+}
+
+const MOCK_BLUEPRINT: CampaignBlueprint = {
+  campaign_name: 'New AI Campaign',
+  icp: 'Small business owners looking to grow',
+  search_queries: ['small businesses near me', 'local business owners', 'startup founders', 'entrepreneurs', 'business growth services'],
+  offer_summary: 'We help businesses grow through automated outreach and lead generation.',
+  angle: 'Save time and generate more leads with AI-powered outreach',
+  cta_type: 'BOOK_CALL',
+}
+
 export interface EmailStep {
   subject: string
   body: string
@@ -141,6 +159,53 @@ Keep each email under 150 words. Be conversational, not salesy.`
     }
   }
 
+  async generateCampaignBlueprint(siteText: string, url: string): Promise<CampaignBlueprint> {
+    if (!config.geminiApiKey) {
+      logger.warn('GEMINI_API_KEY not set — returning mock blueprint')
+      return { ...MOCK_BLUEPRINT, campaign_name: `Campaign from ${url}` }
+    }
+    try {
+      const model = this.getClient().getGenerativeModel({
+        model: 'gemini-2.5-flash',
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: SchemaType.OBJECT,
+            properties: {
+              campaign_name: { type: SchemaType.STRING },
+              icp: { type: SchemaType.STRING },
+              search_queries: { type: SchemaType.ARRAY, items: { type: SchemaType.STRING } },
+              offer_summary: { type: SchemaType.STRING },
+              angle: { type: SchemaType.STRING },
+              cta_type: { type: SchemaType.STRING, enum: ['BOOK_CALL', 'FREE_TRIAL', 'DEMO', 'AUDIT'] },
+            },
+            required: ['campaign_name', 'icp', 'search_queries', 'offer_summary', 'angle', 'cta_type'],
+          },
+        },
+      })
+      const prompt = `Analyze this website content and generate a cold outreach campaign blueprint.
+
+WEBSITE URL: ${url}
+
+SITE CONTENT:
+${siteText}
+
+Generate:
+- campaign_name: Short campaign name
+- icp: Ideal Customer Profile (who they sell to, 1-2 sentences)
+- search_queries: 5 Google Maps search queries to find potential customers
+- offer_summary: What this company offers for a cold email
+- angle: The outreach angle (pain point to lead with)
+- cta_type: One of BOOK_CALL, FREE_TRIAL, DEMO, AUDIT`
+
+      const result = await model.generateContent(prompt)
+      return JSON.parse(result.response.text()) as CampaignBlueprint
+    } catch (err) {
+      logger.error({ err }, 'Gemini generateCampaignBlueprint failed — using mock')
+      return { ...MOCK_BLUEPRINT, campaign_name: `Campaign from ${url}` }
+    }
+  }
+
   async classifyAndDraftReply(incomingText: string, offerContext: string): Promise<ReplyClassification> {
     if (!config.geminiApiKey) {
       logger.warn('GEMINI_API_KEY not set — returning mock classification')
@@ -193,6 +258,24 @@ Draft a helpful, natural reply under 100 words. For NOT_INTERESTED, write an uns
       return { intent: AiIntent.OTHER, draftReply: 'Thank you for your reply. I will follow up with you shortly.' }
     }
   }
+}
+
+export interface CampaignBlueprint {
+  campaign_name: string
+  icp: string
+  search_queries: string[]
+  offer_summary: string
+  angle: string
+  cta_type: string
+}
+
+const MOCK_BLUEPRINT: CampaignBlueprint = {
+  campaign_name: 'New AI Campaign',
+  icp: 'Small business owners looking to grow',
+  search_queries: ['small businesses near me', 'local business owners', 'startup founders', 'entrepreneurs', 'business growth services'],
+  offer_summary: 'We help businesses grow through automated outreach and lead generation.',
+  angle: 'Save time and generate more leads with AI-powered outreach',
+  cta_type: 'BOOK_CALL',
 }
 
 export const geminiService = new GeminiService()

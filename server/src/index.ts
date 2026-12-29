@@ -3,6 +3,7 @@ import cors from '@fastify/cors'
 import { config } from './config'
 import { logger } from './lib/logger'
 import { healthRoutes } from './routes/health'
+import { authRoutes } from './routes/auth'
 import { campaignRoutes } from './routes/campaigns'
 import { leadRoutes } from './routes/leads'
 import { inboxRoutes } from './routes/inboxes'
@@ -39,6 +40,7 @@ async function start(): Promise<void> {
 
   // Routes
   await app.register(healthRoutes)
+  await app.register(authRoutes)
   await app.register(campaignRoutes)
   await app.register(leadRoutes)
   await app.register(inboxRoutes)

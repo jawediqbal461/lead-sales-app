@@ -32,6 +32,7 @@ export const config = {
   stripeWebhookSecret: optional('STRIPE_WEBHOOK_SECRET', ''),
 
   primaryDomain: optional('PRIMARY_DOMAIN', 'yoursaas.com'),
+  jwtSecret: optional('JWT_SECRET', 'change-me'),
 
   imapPollIntervalMs: parseInt(optional('IMAP_POLL_INTERVAL_MS', '120000'), 10),
   sendJitterMinMs: parseInt(optional('SEND_JITTER_MIN_MS', '180000'), 10),
