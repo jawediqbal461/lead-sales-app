@@ -1,0 +1,171 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Campaign {
+  id          String         @id @default(cuid())
+  name        String
+  niche       String
+  location    String
+  offerPrompt String         @map("offer_prompt")
+  status      CampaignStatus @default(DRAFT)
+  dailyLimit  Int            @default(20) @map("daily_limit")
+  createdAt   DateTime       @default(now()) @map("created_at")
+  leads       Lead[]
+
+  @@map("campaigns")
+}
+
+enum CampaignStatus {
+  DRAFT
+  REVIEW_LEADS
+  REVIEW_COPY
+  ACTIVE
+  PAUSED
+  COMPLETED
+}
+
+model Inbox {
+  id              String  @id @default(cuid())
+  domain          String
+  email           String  @unique
+  smtpHost        String  @map("smtp_host")
+  smtpPort        Int     @map("smtp_port")
+  imapHost        String  @map("imap_host")
+  imapPort        Int     @map("imap_port")
+  encryptedSecret String  @map("encrypted_secret")
+  dailyCap        Int     @default(30) @map("daily_cap")
+  sentToday       Int     @default(0) @map("sent_today")
+  healthScore     Int     @default(100) @map("health_score")
+  isWarmupDone    Boolean @default(false) @map("is_warmup_done")
+  lastError       String? @map("last_error")
+
+  @@map("inboxes")
+}
+
+model Lead {
+  id             String      @id @default(cuid())
+  campaignId     String      @map("campaign_id")
+  businessName   String      @map("business_name")
+  website        String?
+  phone          String?
+  email          String?
+  emailStatus    EmailStatus @default(PENDING) @map("email_status")
+  scrapedContext String?     @map("scraped_context")
+  funnelStage    FunnelStage @default(NEW) @map("funnel_stage")
+  createdAt      DateTime    @default(now()) @map("created_at")
+  campaign       Campaign    @relation(fields: [campaignId], references: [id])
+  sequences      EmailSequence[]
+  replies        ReplyInbox[]
+  conversions    Conversion[]
+
+  @@map("leads")
+}
+
+enum EmailStatus {
+  PENDING
+  VALID
+  RISKY
+  INVALID
+}
+
+enum FunnelStage {
+  NEW
+  VERIFIED
+  LEAD_APPROVED
+  COPY_APPROVED
+  QUEUED
+  CONTACTED
+  REPLIED
+  BOOKED
+  CONVERTED
+  UNSUBSCRIBED
+}
+
+model EmailSequence {
+  id          String         @id @default(cuid())
+  leadId      String         @map("lead_id")
+  stepNumber  Int            @map("step_number")
+  subject     String
+  body        String
+  status      SequenceStatus @default(DRAFT)
+  scheduledAt DateTime?      @map("scheduled_at")
+  sentAt      DateTime?      @map("sent_at")
+  messageId   String?        @map("message_id")
+  lead        Lead           @relation(fields: [leadId], references: [id])
+
+  @@map("email_sequences")
+}
+
+enum SequenceStatus {
+  DRAFT
+  APPROVED
+  QUEUED
+  SENT
+  CANCELLED
+  FAILED
+}
+
+model ReplyInbox {
+  id                String       @id @default(cuid())
+  leadId            String       @map("lead_id")
+  incomingSubject   String       @map("incoming_subject")
+  incomingText      String       @map("incoming_text")
+  aiIntent          AiIntent     @map("ai_intent")
+  aiDraftReply      String?      @map("ai_draft_reply")
+  reviewStatus      ReviewStatus @default(PENDING_HUMAN) @map("review_status")
+  telegramMessageId String?      @map("telegram_message_id")
+  createdAt         DateTime     @default(now()) @map("created_at")
+  lead              Lead         @relation(fields: [leadId], references: [id])
+
+  @@map("reply_inbox")
+}
+
+enum AiIntent {
+  INTERESTED
+  OBJECTION
+  PRICE_QUERY
+  NOT_INTERESTED
+  OOO
+  OTHER
+}
+
+enum ReviewStatus {
+  PENDING_HUMAN
+  APPROVED_SENT
+  EDITED_SENT
+  DISMISSED
+}
+
+model Conversion {
+  id          String           @id @default(cuid())
+  leadId      String           @map("lead_id")
+  source      ConversionSource
+  amountCents Int?             @map("amount_cents")
+  currency    String?
+  status      ConversionStatus @default(BOOKED)
+  externalRef String?          @map("external_ref")
+  createdAt   DateTime         @default(now()) @map("created_at")
+  lead        Lead             @relation(fields: [leadId], references: [id])
+
+  @@map("conversions")
+}
+
+enum ConversionSource {
+  CAL_COM
+  PADDLE
+  STRIPE
+  MANUAL
+}
+
+enum ConversionStatus {
+  BOOKED
+  PAID
+  WON
+  LOST
+}

@@ -1,0 +1,174 @@
+import { Worker, Job } from 'bullmq'
+import { ImapFlow } from 'imapflow'
+import { redis } from '../lib/redis'
+import { prisma } from '../lib/prisma'
+import { logger } from '../lib/logger'
+import { decrypt } from '../lib/crypto'
+import { geminiService } from '../services/gemini'
+import { sendReplyAlert } from '../telegram/bot'
+import { FunnelStage, SequenceStatus, AiIntent, ReviewStatus } from '@prisma/client'
+
+export interface ImapPollJobData {
+  inboxId: string
+}
+
+async function pollInbox(inboxId: string): Promise<void> {
+  const inbox = await prisma.inbox.findUnique({ where: { id: inboxId } })
+  if (!inbox) return
+
+  const password = await decrypt(inbox.encryptedSecret)
+
+  const client = new ImapFlow({
+    host: inbox.imapHost,
+    port: inbox.imapPort,
+    secure: inbox.imapPort === 993,
+    auth: { user: inbox.email, pass: password },
+    logger: false,
+  })
+
+  try {
+    await client.connect()
+    const lock = await client.getMailboxLock('INBOX')
+
+    try {
+      // Fetch unseen messages from last 24 hours
+      const since = new Date(Date.now() - 24 * 60 * 60 * 1000)
+      const messages = client.fetch(
+        { since },
+        { envelope: true, source: true, headers: ['in-reply-to', 'references', 'from'] }
+      )
+
+      for await (const msg of messages) {
+        const fromEmail = msg.envelope?.from?.[0]?.address?.toLowerCase()
+        const inReplyTo = msg.headers?.get('in-reply-to') ?? ''
+        const subject = msg.envelope?.subject ?? ''
+        const bodyBuffer = msg.source
+        const bodyText = bodyBuffer ? bodyBuffer.toString('utf8').slice(0, 3000) : ''
+
+        if (!fromEmail) continue
+
+        // Try to match to a lead
+        const lead = await prisma.lead.findFirst({
+          where: {
+            OR: [
+              { email: fromEmail },
+              {
+                sequences: {
+                  some: { messageId: inReplyTo || undefined },
+                },
+              },
+            ],
+            funnelStage: { notIn: [FunnelStage.UNSUBSCRIBED, FunnelStage.CONVERTED] },
+          },
+          include: { campaign: true },
+        })
+
+        if (!lead) continue
+
+        // Stop-on-reply: cancel all QUEUED sequences for this lead
+        await prisma.emailSequence.updateMany({
+          where: {
+            leadId: lead.id,
+            status: { in: [SequenceStatus.QUEUED, SequenceStatus.APPROVED] },
+          },
+          data: { status: SequenceStatus.CANCELLED },
+        })
+
+        await prisma.lead.update({
+          where: { id: lead.id },
+          data: { funnelStage: FunnelStage.REPLIED },
+        })
+
+        // AI classification
+        const classification = await geminiService.classifyAndDraftReply(
+          bodyText,
+          lead.campaign.offerPrompt
+        )
+
+        // Auto-unsubscribe NOT_INTERESTED
+        if (classification.intent === AiIntent.NOT_INTERESTED) {
+          await prisma.lead.update({
+            where: { id: lead.id },
+            data: { funnelStage: FunnelStage.UNSUBSCRIBED },
+          })
+        }
+
+        // Insert reply record
+        const replyRecord = await prisma.replyInbox.create({
+          data: {
+            leadId: lead.id,
+            incomingSubject: subject,
+            incomingText: bodyText,
+            aiIntent: classification.intent,
+            aiDraftReply: classification.draftReply,
+            reviewStatus: ReviewStatus.PENDING_HUMAN,
+          },
+        })
+
+        // Send Telegram alert for actionable intents
+        const alertableIntents = [AiIntent.INTERESTED, AiIntent.OBJECTION, AiIntent.PRICE_QUERY]
+        if (alertableIntents.includes(classification.intent)) {
+          const telegramMsgId = await sendReplyAlert({
+            replyId: replyRecord.id,
+            businessName: lead.businessName,
+            intent: classification.intent,
+            incomingText: bodyText,
+            draftReply: classification.draftReply ?? '',
+          })
+
+          if (telegramMsgId) {
+            await prisma.replyInbox.update({
+              where: { id: replyRecord.id },
+              data: { telegramMessageId: telegramMsgId },
+            })
+          }
+        }
+
+        logger.info(
+          { leadId: lead.id, intent: classification.intent, fromEmail },
+          'Reply processed'
+        )
+      }
+    } finally {
+      lock.release()
+    }
+  } catch (err) {
+    logger.error({ inboxId, err }, 'IMAP poll error')
+    await prisma.inbox.update({
+      where: { id: inboxId },
+      data: { lastError: (err as Error).message },
+    })
+  } finally {
+    await client.logout()
+  }
+}
+
+export function startImapWorker(): Worker {
+  const worker = new Worker<ImapPollJobData>(
+    'imap-poll',
+    async (job: Job<ImapPollJobData>) => {
+      await pollInbox(job.data.inboxId)
+    },
+    { connection: redis, concurrency: 2 }
+  )
+
+  worker.on('failed', (job, err) => logger.error({ jobId: job?.id, err }, 'IMAP poll job failed'))
+  return worker
+}
+
+export async function scheduleImapPolling(): Promise<void> {
+  const { imapPollQueue } = await import('./queues')
+  const inboxes = await prisma.inbox.findMany({ where: { isWarmupDone: true } })
+
+  for (const inbox of inboxes) {
+    await imapPollQueue.add(
+      `poll-${inbox.id}`,
+      { inboxId: inbox.id },
+      {
+        repeat: { every: 2 * 60 * 1000 }, // every 2 minutes
+        jobId: `imap-${inbox.id}`,
+      }
+    )
+  }
+  logger.info({ inboxCount: inboxes.length }, 'IMAP polling scheduled')
+}

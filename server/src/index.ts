@@ -1,0 +1,77 @@
+import Fastify from 'fastify'
+import cors from '@fastify/cors'
+import { config } from './config'
+import { logger } from './lib/logger'
+import { healthRoutes } from './routes/health'
+import { campaignRoutes } from './routes/campaigns'
+import { leadRoutes } from './routes/leads'
+import { inboxRoutes } from './routes/inboxes'
+import { replyRoutes } from './routes/replies'
+import { webhookRoutes } from './routes/webhooks'
+import { startScrapeWorker } from './workers/scrapeWorker'
+import { startEnrichWorker } from './workers/enrichWorker'
+import { startVerifyWorker } from './workers/verifyWorker'
+import { startAiCopyWorker } from './workers/aiCopyWorker'
+import { startSendWorker } from './workers/sendWorker'
+import { startImapWorker, scheduleImapPolling } from './workers/imapWorker'
+import { initTelegramBot } from './telegram/bot'
+
+const app = Fastify({
+  logger: false, // Using pino directly
+})
+
+async function start(): Promise<void> {
+  // CORS
+  await app.register(cors, {
+    origin: config.nodeEnv === 'development' ? true : [config.dashboardUrl],
+    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+  })
+
+  // Raw body for webhook signature verification
+  app.addContentTypeParser('application/json', { parseAs: 'buffer' }, (req, body, done) => {
+    try {
+      ;(req as typeof req & { rawBody: Buffer }).rawBody = body
+      done(null, JSON.parse(body.toString()))
+    } catch (err) {
+      done(err as Error, undefined)
+    }
+  })
+
+  // Routes
+  await app.register(healthRoutes)
+  await app.register(campaignRoutes)
+  await app.register(leadRoutes)
+  await app.register(inboxRoutes)
+  await app.register(replyRoutes)
+  await app.register(webhookRoutes)
+
+  // Start BullMQ workers
+  startScrapeWorker()
+  startEnrichWorker()
+  startVerifyWorker()
+  startAiCopyWorker()
+  startSendWorker()
+  startImapWorker()
+
+  // Schedule IMAP polling
+  await scheduleImapPolling()
+
+  // Telegram bot
+  initTelegramBot()
+
+  // Start server
+  await app.listen({ port: config.port, host: '0.0.0.0' })
+  logger.info({ port: config.port }, 'Server started')
+}
+
+start().catch((err) => {
+  logger.error({ err }, 'Fatal startup error')
+  process.exit(1)
+})
+
+// Graceful shutdown
+process.on('SIGTERM', async () => {
+  logger.info('SIGTERM received — shutting down')
+  await app.close()
+  process.exit(0)
+})
