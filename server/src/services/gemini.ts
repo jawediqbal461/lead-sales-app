@@ -184,21 +184,49 @@ Keep each email under 150 words. Be conversational, not salesy.`
     }
   }
 
-  async generateCampaignBlueprint(siteText: string, url: string): Promise<CampaignBlueprint> {
-    const blueprintPrompt = `Analyze this website content and generate a cold outreach campaign blueprint.
+  async generateCampaignBlueprint(siteText: string, url: string, campaignType?: string): Promise<CampaignBlueprint> {
+    const typeInstructions: Record<string, string> = {
+      direct_outreach: `TARGET TYPE: Direct B2B Outreach
+- search_queries: 5-7 Google Maps / Google Search queries to find LOCAL BUSINESS OWNERS and decision makers (e.g. "plumbers in New York", "restaurant owners Chicago", "dental clinic owners Los Angeles")
+- icp: Describe the business owner or decision maker persona
+- cta_type: Use BOOK_CALL or AUDIT`,
+      influencer: `TARGET TYPE: YouTubers & Influencers / Content Creators
+- search_queries: 5-7 search queries to find CONTENT CREATORS in relevant niches (e.g. "tech YouTubers", "Instagram lifestyle influencers", "marketing podcast hosts", "finance TikTokers")
+- icp: Describe the content creator profile (niche, audience size, platform)
+- cta_type: Use COLLAB or DEMO`,
+      affiliate: `TARGET TYPE: Affiliates & Digital Marketers
+- search_queries: 5-7 queries to find AFFILIATE MARKETERS, media buyers, marketing agencies (e.g. "affiliate marketing blogs", "performance marketing agencies", "CPA network affiliates", "media buying agencies")
+- icp: Describe the affiliate/marketer profile
+- cta_type: Use AFFILIATE_JOIN or BOOK_CALL`,
+      ecommerce: `TARGET TYPE: E-commerce Store Owners
+- search_queries: 5-7 queries to find ONLINE STORE OWNERS (e.g. "Shopify store owners", "WooCommerce clothing stores", "dropshipping entrepreneurs", "Amazon FBA sellers")
+- icp: Describe the e-commerce store owner profile
+- cta_type: Use FREE_TRIAL or DEMO`,
+    }
+
+    const typeGuide = campaignType && typeInstructions[campaignType]
+      ? typeInstructions[campaignType]
+      : `TARGET TYPE: General Outreach
+- search_queries: 5-7 specific Google search queries to find potential customers`
+
+    const blueprintPrompt = `Analyze this website and generate a targeted cold outreach campaign blueprint.
 
 WEBSITE URL: ${url}
 
 SITE CONTENT:
-${siteText}
+${siteText.slice(0, 3000)}
 
-Return JSON with these exact keys:
-- campaign_name: Short campaign name
-- icp: Ideal Customer Profile (who they sell to, 1-2 sentences)
-- search_queries: array of 5 Google Maps search queries to find potential customers
-- offer_summary: What this company offers for a cold email
-- angle: The outreach angle (pain point to lead with)
-- cta_type: One of BOOK_CALL, FREE_TRIAL, DEMO, AUDIT`
+${typeGuide}
+
+Return JSON with EXACTLY these keys (no extra text, pure JSON):
+{
+  "campaign_name": "short descriptive name",
+  "icp": "1-2 sentence description of ideal target",
+  "search_queries": ["query1", "query2", "query3", "query4", "query5"],
+  "offer_summary": "what this company offers, written as a cold email value prop",
+  "angle": "the main pain point or hook for outreach",
+  "cta_type": "one of: BOOK_CALL, FREE_TRIAL, DEMO, AUDIT, AFFILIATE_JOIN, COLLAB"
+}`
 
     if (!config.geminiApiKey && config.groqApiKey) {
       logger.info('Using Groq for blueprint generation')

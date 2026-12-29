@@ -36,8 +36,8 @@ export const login = (email: string, password: string) =>
 export const getMe = () => api.get('/auth/me').then((r) => r.data)
 
 // AI Blueprint
-export const createFromSite = (url: string) =>
-  api.post('/campaigns/from-site', { url }).then((r) => r.data)
+export const createFromSite = (url: string, campaignType?: string) =>
+  api.post('/campaigns/from-site', { url, campaignType }).then((r) => r.data)
 export const approveBlueprint = (id: string, data: unknown) =>
   api.post(`/campaigns/${id}/approve-blueprint`, data).then((r) => r.data)
 

@@ -190,7 +190,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
 
   // AI Blueprint: Generate campaign from site URL
   app.post('/api/campaigns/from-site', async (req, reply) => {
-    const { url } = req.body as { url: string }
+    const { url, campaignType } = req.body as { url: string; campaignType?: string }
     if (!url) return reply.code(400).send({ error: 'URL required' })
 
     // Crawl the site
@@ -214,7 +214,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(422).send({ error: 'Could not fetch site content. Check the URL and try again.' })
     }
 
-    const blueprint = await geminiService.generateCampaignBlueprint(siteText, url)
+    const blueprint = await geminiService.generateCampaignBlueprint(siteText, url, campaignType)
 
     const campaign = await prisma.campaign.create({
       data: {
