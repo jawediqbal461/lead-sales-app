@@ -1,10 +1,22 @@
 import { PrismaClient, CampaignStatus, EmailStatus, FunnelStage } from '@prisma/client'
 import { encrypt } from '../src/lib/crypto'
+import bcrypt from 'bcryptjs'
 
 const prisma = new PrismaClient()
 
 async function main() {
   console.log('Seeding database...')
+
+  // Admin user (email from ADMIN_EMAIL env, password from ADMIN_PASSWORD env)
+  const adminEmail = process.env.ADMIN_EMAIL ?? 'admin@leadflow.app'
+  const adminPass = process.env.ADMIN_PASSWORD ?? 'ChangeMe2026!'
+  const passwordHash = await bcrypt.hash(adminPass, 12)
+  await prisma.user.upsert({
+    where: { email: adminEmail },
+    update: {},
+    create: { email: adminEmail, passwordHash, role: 'SUPER_ADMIN' },
+  })
+  console.log(`Admin user: ${adminEmail}`)
 
   // Demo campaign
   const campaign = await prisma.campaign.upsert({
