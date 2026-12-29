@@ -260,22 +260,4 @@ Draft a helpful, natural reply under 100 words. For NOT_INTERESTED, write an uns
   }
 }
 
-export interface CampaignBlueprint {
-  campaign_name: string
-  icp: string
-  search_queries: string[]
-  offer_summary: string
-  angle: string
-  cta_type: string
-}
-
-const MOCK_BLUEPRINT: CampaignBlueprint = {
-  campaign_name: 'New AI Campaign',
-  icp: 'Small business owners looking to grow',
-  search_queries: ['small businesses near me', 'local business owners', 'startup founders', 'entrepreneurs', 'business growth services'],
-  offer_summary: 'We help businesses grow through automated outreach and lead generation.',
-  angle: 'Save time and generate more leads with AI-powered outreach',
-  cta_type: 'BOOK_CALL',
-}
-
 export const geminiService = new GeminiService()
