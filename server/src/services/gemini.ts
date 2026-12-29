@@ -28,6 +28,24 @@ async function groqJson<T>(systemPrompt: string, userPrompt: string): Promise<T 
   }
 }
 
+export interface SiteAnalysis {
+  business_name: string
+  industry: string
+  what_they_sell: string
+  target_market: string
+  unique_value: string
+  offer_one_liner: string
+}
+
+export interface AudienceSegment {
+  id: string
+  name: string
+  description: string
+  platform: string
+  search_queries: string[]
+  cta_type: string
+}
+
 export interface CampaignBlueprint {
   campaign_name: string
   icp: string
@@ -277,6 +295,72 @@ Generate:
       logger.error({ err }, 'Gemini generateCampaignBlueprint failed — using mock')
       return { ...MOCK_BLUEPRINT, campaign_name: `Campaign from ${url}` }
     }
+  }
+
+  async analyzeSite(siteText: string, url: string): Promise<SiteAnalysis> {
+    const prompt = `Analyze this website and return a JSON business profile.
+
+URL: ${url}
+CONTENT:
+${siteText.slice(0, 3000)}
+
+Return JSON:
+{
+  "business_name": "company name",
+  "industry": "industry/niche in 2-3 words",
+  "what_they_sell": "what product/service they offer",
+  "target_market": "who their customers are",
+  "unique_value": "their main value proposition",
+  "offer_one_liner": "one sentence offer for cold email"
+}`
+    const result = await groqJson<SiteAnalysis>('You are a business analyst. Return only valid JSON.', prompt)
+    return result ?? {
+      business_name: new URL(url).hostname.replace('www.', ''),
+      industry: 'Business Services',
+      what_they_sell: 'Products and services',
+      target_market: 'Businesses and consumers',
+      unique_value: 'Quality and reliability',
+      offer_one_liner: 'We help businesses grow.',
+    }
+  }
+
+  async suggestAudiences(analysis: SiteAnalysis, campaignType: string): Promise<AudienceSegment[]> {
+    const typeContext: Record<string, string> = {
+      direct_outreach: 'Find LOCAL BUSINESS OWNERS and decision makers via Google Maps / Google Search. Each segment = a different business niche to target.',
+      influencer: 'Find CONTENT CREATORS and influencers on YouTube, Instagram, TikTok. Each segment = a different creator niche.',
+      affiliate: 'Find AFFILIATE MARKETERS, media buyers, performance marketing agencies. Each segment = a different marketer type.',
+      ecommerce: 'Find ONLINE STORE OWNERS on Shopify, WooCommerce, Amazon. Each segment = a different e-commerce niche.',
+    }
+    const ctx = typeContext[campaignType] || typeContext.direct_outreach
+
+    const prompt = `Based on this business profile, suggest 4 target audience segments for a ${campaignType} outreach campaign.
+
+BUSINESS:
+- Name: ${analysis.business_name}
+- Industry: ${analysis.industry}
+- Sells: ${analysis.what_they_sell}
+- Target market: ${analysis.target_market}
+- Value: ${analysis.unique_value}
+
+CAMPAIGN STRATEGY: ${ctx}
+
+Return JSON array of exactly 4 segments:
+[
+  {
+    "id": "segment_1",
+    "name": "Segment name (5 words max)",
+    "description": "Who they are and why they need this offer (1-2 sentences)",
+    "platform": "Google Maps / YouTube / Instagram / LinkedIn / Google Search",
+    "search_queries": ["query1", "query2", "query3", "query4", "query5"],
+    "cta_type": "BOOK_CALL or FREE_TRIAL or DEMO or AUDIT or COLLAB or AFFILIATE_JOIN"
+  }
+]`
+
+    const result = await groqJson<AudienceSegment[]>('You are an outreach strategist. Return only valid JSON array.', prompt)
+    return result ?? [
+      { id: 'segment_1', name: 'Local Business Owners', description: 'Small business owners who need your service.', platform: 'Google Maps', search_queries: [`${analysis.industry} near me`, `${analysis.industry} owners`, `local ${analysis.industry}`], cta_type: 'BOOK_CALL' },
+      { id: 'segment_2', name: 'Growing Startups', description: 'Early-stage startups looking for growth solutions.', platform: 'LinkedIn', search_queries: ['startup founders', 'CEO small business', 'entrepreneurs'], cta_type: 'FREE_TRIAL' },
+    ]
   }
 
   async classifyAndDraftReply(incomingText: string, offerContext: string): Promise<ReplyClassification> {

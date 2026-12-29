@@ -36,8 +36,14 @@ export const login = (email: string, password: string) =>
 export const getMe = () => api.get('/auth/me').then((r) => r.data)
 
 // AI Blueprint
-export const createFromSite = (url: string, campaignType?: string) =>
-  api.post('/campaigns/from-site', { url, campaignType }).then((r) => r.data)
+export const analyzeSite = (url: string) =>
+  api.post('/campaigns/analyze-site', { url }).then((r) => r.data)
+export const suggestAudiences = (analysis: unknown, campaignType: string) =>
+  api.post('/campaigns/suggest-audiences', { analysis, campaignType }).then((r) => r.data)
+export const createFromSite = (payload: {
+  url: string; campaignType?: string; selectedSegments?: unknown[]
+  siteText?: string; analysis?: unknown; location?: string; tone?: string
+}) => api.post('/campaigns/from-site', payload).then((r) => r.data)
 export const approveBlueprint = (id: string, data: unknown) =>
   api.post(`/campaigns/${id}/approve-blueprint`, data).then((r) => r.data)
 

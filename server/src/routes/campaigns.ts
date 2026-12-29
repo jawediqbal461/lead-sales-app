@@ -188,12 +188,11 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
     return { success: true, message: `Campaign launched. ${queued} leads queued for outreach.` }
   })
 
-  // AI Blueprint: Generate campaign from site URL
-  app.post('/api/campaigns/from-site', async (req, reply) => {
-    const { url, campaignType } = req.body as { url: string; campaignType?: string }
+  // Step 1: Analyze site → return business summary
+  app.post('/api/campaigns/analyze-site', async (req, reply) => {
+    const { url } = req.body as { url: string }
     if (!url) return reply.code(400).send({ error: 'URL required' })
 
-    // Crawl the site
     const pagesToTry = ['', '/about', '/pricing', '/features']
     let siteText = ''
     for (const path of pagesToTry) {
@@ -202,19 +201,67 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
         const res = await axios.get(fullUrl, { timeout: 10000, headers: { 'User-Agent': 'Mozilla/5.0' } })
         const $ = cheerio.load(res.data as string)
         $('script, style, nav, footer, header').remove()
-        const text = $('body').text().replace(/\s+/g, ' ').trim().slice(0, 3000)
+        const text = $('body').text().replace(/\s+/g, ' ').trim().slice(0, 2000)
         siteText += `\n\n[${path || '/'}]\n${text}`
-        if (siteText.length > 6000) break
-      } catch {
-        // skip page if unreachable
+        if (siteText.length > 5000) break
+      } catch { /* skip */ }
+    }
+    if (!siteText.trim()) return reply.code(422).send({ error: 'Could not fetch site content.' })
+
+    const analysis = await geminiService.analyzeSite(siteText, url)
+    return reply.send({ analysis, siteText })
+  })
+
+  // Step 2: Suggest audiences based on analysis + campaign type
+  app.post('/api/campaigns/suggest-audiences', async (req, reply) => {
+    const { analysis, campaignType } = req.body as { analysis: unknown; campaignType: string }
+    if (!analysis || !campaignType) return reply.code(400).send({ error: 'analysis and campaignType required' })
+    const segments = await geminiService.suggestAudiences(analysis as Parameters<typeof geminiService.suggestAudiences>[0], campaignType)
+    return reply.send({ segments })
+  })
+
+  // AI Blueprint: Generate campaign from site URL
+  app.post('/api/campaigns/from-site', async (req, reply) => {
+    const { url, campaignType, selectedSegments, siteText: cachedSiteText, analysis, location, tone } = req.body as {
+      url: string; campaignType?: string; selectedSegments?: import('../services/gemini').AudienceSegment[]
+      siteText?: string; analysis?: import('../services/gemini').SiteAnalysis; location?: string; tone?: string
+    }
+    if (!url) return reply.code(400).send({ error: 'URL required' })
+
+    // Use cached siteText if provided (already crawled in analyze-site step)
+    let siteText = cachedSiteText ?? ''
+    if (!siteText) {
+      const pagesToTry = ['', '/about', '/pricing', '/features']
+      for (const path of pagesToTry) {
+        try {
+          const fullUrl = url.replace(/\/$/, '') + path
+          const res = await axios.get(fullUrl, { timeout: 10000, headers: { 'User-Agent': 'Mozilla/5.0' } })
+          const $ = cheerio.load(res.data as string)
+          $('script, style, nav, footer, header').remove()
+          const text = $('body').text().replace(/\s+/g, ' ').trim().slice(0, 3000)
+          siteText += `\n\n[${path || '/'}]\n${text}`
+          if (siteText.length > 6000) break
+        } catch { /* skip */ }
       }
     }
+    if (!siteText.trim()) return reply.code(422).send({ error: 'Could not fetch site content. Check the URL and try again.' })
 
-    if (!siteText.trim()) {
-      return reply.code(422).send({ error: 'Could not fetch site content. Check the URL and try again.' })
+    // Build blueprint from selected segments if provided
+    let blueprint = await geminiService.generateCampaignBlueprint(siteText, url, campaignType)
+
+    // Override search queries from selected audience segments
+    if (selectedSegments && selectedSegments.length > 0) {
+      const allQueries = selectedSegments.flatMap((s) =>
+        location ? s.search_queries.map((q) => `${q} in ${location}`) : s.search_queries
+      )
+      blueprint = {
+        ...blueprint,
+        campaign_name: analysis?.business_name ? `${analysis.business_name} — ${campaignType ?? 'Outreach'}` : blueprint.campaign_name,
+        icp: selectedSegments.map((s) => s.name).join(', '),
+        search_queries: [...new Set(allQueries)].slice(0, 10),
+        offer_summary: analysis?.offer_one_liner ?? blueprint.offer_summary,
+      }
     }
-
-    const blueprint = await geminiService.generateCampaignBlueprint(siteText, url, campaignType)
 
     const campaign = await prisma.campaign.create({
       data: {
