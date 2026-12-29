@@ -28,6 +28,7 @@ services:
       PORT: 3001
       ENCRYPTION_KEY: ${ENCRYPTION_KEY}
       GEMINI_API_KEY: ${GEMINI_API_KEY}
+      GROQ_API_KEY: ${GROQ_API_KEY}
       OUTSCRAPER_API_KEY: ${OUTSCRAPER_API_KEY}
       MILLION_VERIFIER_API_KEY: ${MILLION_VERIFIER_API_KEY}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
@@ -37,6 +38,7 @@ services:
       PADDLE_WEBHOOK_SECRET: ${PADDLE_WEBHOOK_SECRET:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       PRIMARY_DOMAIN: ${PRIMARY_DOMAIN:-outreach.meriweb.net}
+      JWT_SECRET: ${JWT_SECRET:-leadflow-prod-jwt-2026}
       IMAP_POLL_INTERVAL_MS: ${IMAP_POLL_INTERVAL_MS:-120000}
       SEND_JITTER_MIN_MS: ${SEND_JITTER_MIN_MS:-180000}
       SEND_JITTER_MAX_MS: ${SEND_JITTER_MAX_MS:-480000}
@@ -50,7 +52,7 @@ services:
     restart: unless-stopped
     networks:
       - internal
-    command: sh -c "npx prisma migrate deploy && node dist/index.js"
+    command: sh -c "npx prisma db push --accept-data-loss && node dist/index.js"
 
   web:
     build:

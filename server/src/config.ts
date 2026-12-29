@@ -20,6 +20,7 @@ export const config = {
   encryptionKey: required('ENCRYPTION_KEY'),
 
   geminiApiKey: optional('GEMINI_API_KEY', ''),
+  groqApiKey: optional('GROQ_API_KEY', ''),
   outscraperApiKey: optional('OUTSCRAPER_API_KEY', ''),
   millionVerifierApiKey: optional('MILLION_VERIFIER_API_KEY', ''),
 

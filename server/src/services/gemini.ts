@@ -1,7 +1,32 @@
 import { GoogleGenerativeAI, SchemaType } from '@google/generative-ai'
+import axios from 'axios'
 import { config } from '../config'
 import { logger } from '../lib/logger'
 import { AiIntent } from '@prisma/client'
+
+async function groqJson<T>(systemPrompt: string, userPrompt: string): Promise<T | null> {
+  if (!config.groqApiKey) return null
+  try {
+    const res = await axios.post(
+      'https://api.groq.com/openai/v1/chat/completions',
+      {
+        model: 'llama-3.3-70b-versatile',
+        messages: [
+          { role: 'system', content: systemPrompt + '\nRespond ONLY with valid JSON, no markdown.' },
+          { role: 'user', content: userPrompt },
+        ],
+        temperature: 0.3,
+        max_tokens: 1500,
+      },
+      { headers: { Authorization: `Bearer ${config.groqApiKey}`, 'Content-Type': 'application/json' }, timeout: 30000 }
+    )
+    const text: string = res.data.choices[0].message.content as string
+    return JSON.parse(text.replace(/```json\n?|\n?```/g, '').trim()) as T
+  } catch (err) {
+    logger.error({ err }, 'Groq API call failed')
+    return null
+  }
+}
 
 export interface CampaignBlueprint {
   campaign_name: string
@@ -160,8 +185,28 @@ Keep each email under 150 words. Be conversational, not salesy.`
   }
 
   async generateCampaignBlueprint(siteText: string, url: string): Promise<CampaignBlueprint> {
+    const blueprintPrompt = `Analyze this website content and generate a cold outreach campaign blueprint.
+
+WEBSITE URL: ${url}
+
+SITE CONTENT:
+${siteText}
+
+Return JSON with these exact keys:
+- campaign_name: Short campaign name
+- icp: Ideal Customer Profile (who they sell to, 1-2 sentences)
+- search_queries: array of 5 Google Maps search queries to find potential customers
+- offer_summary: What this company offers for a cold email
+- angle: The outreach angle (pain point to lead with)
+- cta_type: One of BOOK_CALL, FREE_TRIAL, DEMO, AUDIT`
+
+    if (!config.geminiApiKey && config.groqApiKey) {
+      logger.info('Using Groq for blueprint generation')
+      const result = await groqJson<CampaignBlueprint>('You are an expert outreach strategist.', blueprintPrompt)
+      if (result) return result
+    }
     if (!config.geminiApiKey) {
-      logger.warn('GEMINI_API_KEY not set — returning mock blueprint')
+      logger.warn('No AI key configured — returning mock blueprint')
       return { ...MOCK_BLUEPRINT, campaign_name: `Campaign from ${url}` }
     }
     try {
