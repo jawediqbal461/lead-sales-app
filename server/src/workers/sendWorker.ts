@@ -3,6 +3,7 @@ import { redis } from '../lib/redis'
 import { prisma } from '../lib/prisma'
 import { logger } from '../lib/logger'
 import { mailerService } from '../services/mailer'
+import { prepareEmail } from '../services/emailText'
 import { FunnelStage, SequenceStatus } from '@prisma/client'
 
 export interface SendJobData {
@@ -41,6 +42,13 @@ export function startSendWorker(): Worker {
         throw new Error('Lead has no email address')
       }
 
+      const email = prepareEmail(sequence.subject, sequence.body, sequence.lead.businessName)
+      if (!email) {
+        logger.error({ sequenceId }, 'Email still contains a placeholder — not sent')
+        await prisma.emailSequence.update({ where: { id: sequenceId }, data: { status: SequenceStatus.FAILED } })
+        return
+      }
+
       const inbox = await mailerService.selectHealthyInbox()
       if (!inbox) {
         throw new Error('No healthy inbox with remaining quota — will retry')
@@ -48,8 +56,7 @@ export function startSendWorker(): Worker {
 
       const messageId = await mailerService.sendEmail(inbox, {
         to: sequence.lead.email,
-        subject: sequence.subject,
-        body: sequence.body,
+        ...email,
       })
 
       await prisma.emailSequence.update({

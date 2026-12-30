@@ -144,7 +144,7 @@ Write 3 emails:
 - Step 2 (Day 3-4): Follow-up, add social proof, ask for call
 - Step 3 (Day 7-8): Final break-up email, low-pressure, leave door open
 
-Use {{firstName}}, {{businessName}}, {{senderName}}, {{bookingLink}} as placeholders.
+Write ready-to-send text with NO placeholders, brackets or blanks. Greet the business by name ("Hi <business> team,"). Sign off as the team of the product in the offer. Include a link only if the offer contains one.
 Keep each email under 150 words. Be conversational, not salesy.
 
 Return JSON with exactly this shape:
