@@ -133,6 +133,28 @@ export class GeminiService {
     return this.client
   }
 
+  private async geminiJson<T>(systemPrompt: string, userPrompt: string): Promise<T | null> {
+    if (!config.geminiApiKey) return null
+    try {
+      const model = this.getClient().getGenerativeModel({
+        model: 'gemini-2.5-flash',
+        generationConfig: { responseMimeType: 'application/json' },
+      })
+      const res = await model.generateContent(`${systemPrompt}\n\n${userPrompt}`)
+      const text = res.response.text()
+      return JSON.parse(text.replace(/```json\n?|\n?```/g, '').trim()) as T
+    } catch (err) {
+      logger.error({ err: err instanceof Error ? err.message : String(err) }, 'Gemini JSON call failed')
+      return null
+    }
+  }
+
+  private async aiJson<T>(systemPrompt: string, userPrompt: string): Promise<T | null> {
+    const viaGemini = await this.geminiJson<T>(systemPrompt, userPrompt)
+    if (viaGemini) return viaGemini
+    return groqJson<T>(systemPrompt, userPrompt)
+  }
+
   async generateSequence(leadContext: string, offerPrompt: string): Promise<EmailSequenceResult> {
     if (!config.geminiApiKey) {
       logger.warn('GEMINI_API_KEY not set — returning mock sequence')
@@ -246,55 +268,11 @@ Return JSON with EXACTLY these keys (no extra text, pure JSON):
   "cta_type": "one of: BOOK_CALL, FREE_TRIAL, DEMO, AUDIT, AFFILIATE_JOIN, COLLAB"
 }`
 
-    if (!config.geminiApiKey && config.groqApiKey) {
-      logger.info('Using Groq for blueprint generation')
-      const result = await groqJson<CampaignBlueprint>('You are an expert outreach strategist.', blueprintPrompt)
-      if (result) return result
-    }
-    if (!config.geminiApiKey) {
-      logger.warn('No AI key configured — returning mock blueprint')
-      return { ...MOCK_BLUEPRINT, campaign_name: `Campaign from ${url}` }
-    }
-    try {
-      const model = this.getClient().getGenerativeModel({
-        model: 'gemini-2.5-flash',
-        generationConfig: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: SchemaType.OBJECT,
-            properties: {
-              campaign_name: { type: SchemaType.STRING },
-              icp: { type: SchemaType.STRING },
-              search_queries: { type: SchemaType.ARRAY, items: { type: SchemaType.STRING } },
-              offer_summary: { type: SchemaType.STRING },
-              angle: { type: SchemaType.STRING },
-              cta_type: { type: SchemaType.STRING, enum: ['BOOK_CALL', 'FREE_TRIAL', 'DEMO', 'AUDIT'] },
-            },
-            required: ['campaign_name', 'icp', 'search_queries', 'offer_summary', 'angle', 'cta_type'],
-          },
-        },
-      })
-      const prompt = `Analyze this website content and generate a cold outreach campaign blueprint.
+    const result = await this.aiJson<CampaignBlueprint>('You are an expert outreach strategist. Return only valid JSON.', blueprintPrompt)
+    if (result) return result
 
-WEBSITE URL: ${url}
-
-SITE CONTENT:
-${siteText}
-
-Generate:
-- campaign_name: Short campaign name
-- icp: Ideal Customer Profile (who they sell to, 1-2 sentences)
-- search_queries: 5 Google Maps search queries to find potential customers
-- offer_summary: What this company offers for a cold email
-- angle: The outreach angle (pain point to lead with)
-- cta_type: One of BOOK_CALL, FREE_TRIAL, DEMO, AUDIT`
-
-      const result = await model.generateContent(prompt)
-      return JSON.parse(result.response.text()) as CampaignBlueprint
-    } catch (err) {
-      logger.error({ err }, 'Gemini generateCampaignBlueprint failed — using mock')
-      return { ...MOCK_BLUEPRINT, campaign_name: `Campaign from ${url}` }
-    }
+    logger.warn('No AI provider returned a blueprint — using mock')
+    return { ...MOCK_BLUEPRINT, campaign_name: `Campaign from ${url}` }
   }
 
   async analyzeSite(siteText: string, url: string): Promise<SiteAnalysis> {
@@ -313,7 +291,7 @@ Return JSON:
   "unique_value": "their main value proposition",
   "offer_one_liner": "one sentence offer for cold email"
 }`
-    const result = await groqJson<SiteAnalysis>('You are a business analyst. Return only valid JSON.', prompt)
+    const result = await this.aiJson<SiteAnalysis>('You are a business analyst. Return only valid JSON.', prompt)
     return result ?? {
       business_name: new URL(url).hostname.replace('www.', ''),
       industry: 'Business Services',
@@ -356,7 +334,7 @@ Return JSON array of exactly 4 segments:
   }
 ]`
 
-    const result = await groqJson<AudienceSegment[]>('You are an outreach strategist. Return only valid JSON array.', prompt)
+    const result = await this.aiJson<AudienceSegment[]>('You are an outreach strategist. Return only valid JSON array.', prompt)
     return result ?? [
       { id: 'segment_1', name: 'Local Business Owners', description: 'Small business owners who need your service.', platform: 'Google Maps', search_queries: [`${analysis.industry} near me`, `${analysis.industry} owners`, `local ${analysis.industry}`], cta_type: 'BOOK_CALL' },
       { id: 'segment_2', name: 'Growing Startups', description: 'Early-stage startups looking for growth solutions.', platform: 'LinkedIn', search_queries: ['startup founders', 'CEO small business', 'entrepreneurs'], cta_type: 'FREE_TRIAL' },
