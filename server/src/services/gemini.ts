@@ -10,7 +10,7 @@ async function groqJson<T>(systemPrompt: string, userPrompt: string): Promise<T 
     const res = await axios.post(
       'https://api.groq.com/openai/v1/chat/completions',
       {
-        model: 'llama3-70b-8192',
+        model: 'llama-3.1-70b-versatile',
         messages: [
           { role: 'system', content: systemPrompt + '\nRespond ONLY with valid JSON, no markdown.' },
           { role: 'user', content: userPrompt },
