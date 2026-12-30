@@ -29,7 +29,6 @@ async function convertLead(leadId: string, source: ConversionSource, amountCents
 }
 
 function verifyHmac(payload: string, secret: string, signature: string): boolean {
-  if (!secret) return true // skip verification if not configured
   const expected = createHmac('sha256', secret).update(payload).digest('hex')
   try {
     return timingSafeEqual(Buffer.from(signature), Buffer.from(expected))
@@ -46,7 +45,13 @@ export async function webhookRoutes(app: FastifyInstance): Promise<void> {
     const sig = req.headers['x-cal-signature-256'] as string ?? ''
     const rawBody = (req as FastifyRequest & { rawBody?: Buffer }).rawBody?.toString() ?? JSON.stringify(req.body)
 
-    if (config.calcomWebhookSecret && !verifyHmac(rawBody, config.calcomWebhookSecret, sig)) {
+    // These endpoints sit outside auth and mutate funnel state, so an
+    // unconfigured secret must reject rather than wave the request through
+    if (!config.calcomWebhookSecret) {
+      logger.error('CALCOM_WEBHOOK_SECRET not set — rejecting webhook')
+      return reply.code(503).send({ error: 'Webhook not configured' })
+    }
+    if (!verifyHmac(rawBody, config.calcomWebhookSecret, sig)) {
       return reply.code(401).send({ error: 'Invalid signature' })
     }
 
@@ -72,7 +77,11 @@ export async function webhookRoutes(app: FastifyInstance): Promise<void> {
     const sig = req.headers['paddle-signature'] as string ?? ''
     const rawBody = (req as FastifyRequest & { rawBody?: Buffer }).rawBody?.toString() ?? JSON.stringify(req.body)
 
-    if (config.paddleWebhookSecret && !verifyHmac(rawBody, config.paddleWebhookSecret, sig)) {
+    if (!config.paddleWebhookSecret) {
+      logger.error('PADDLE_WEBHOOK_SECRET not set — rejecting webhook')
+      return reply.code(503).send({ error: 'Webhook not configured' })
+    }
+    if (!verifyHmac(rawBody, config.paddleWebhookSecret, sig)) {
       return reply.code(401).send({ error: 'Invalid signature' })
     }
 

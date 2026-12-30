@@ -162,50 +162,7 @@ export class GeminiService {
   }
 
   async generateSequence(leadContext: string, offerPrompt: string): Promise<EmailSequenceResult> {
-    if (!config.geminiApiKey) {
-      logger.warn('GEMINI_API_KEY not set — returning mock sequence')
-      return MOCK_SEQUENCE
-    }
-
-    try {
-      const model = this.getClient().getGenerativeModel({
-        model: 'gemini-2.5-flash',
-        generationConfig: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: SchemaType.OBJECT,
-            properties: {
-              step1: {
-                type: SchemaType.OBJECT,
-                properties: {
-                  subject: { type: SchemaType.STRING },
-                  body: { type: SchemaType.STRING },
-                },
-                required: ['subject', 'body'],
-              },
-              step2: {
-                type: SchemaType.OBJECT,
-                properties: {
-                  subject: { type: SchemaType.STRING },
-                  body: { type: SchemaType.STRING },
-                },
-                required: ['subject', 'body'],
-              },
-              step3: {
-                type: SchemaType.OBJECT,
-                properties: {
-                  subject: { type: SchemaType.STRING },
-                  body: { type: SchemaType.STRING },
-                },
-                required: ['subject', 'body'],
-              },
-            },
-            required: ['step1', 'step2', 'step3'],
-          },
-        },
-      })
-
-      const prompt = `You are an expert cold email copywriter. Write a 3-step cold email sequence for outreach.
+    const prompt = `Write a 3-step cold email sequence for outreach.
 
 BUSINESS CONTEXT:
 ${leadContext}
@@ -219,15 +176,23 @@ Write 3 emails:
 - Step 3 (Day 7-8): Final break-up email, low-pressure, leave door open
 
 Use {{firstName}}, {{businessName}}, {{senderName}}, {{bookingLink}} as placeholders.
-Keep each email under 150 words. Be conversational, not salesy.`
+Keep each email under 150 words. Be conversational, not salesy.
 
-      const result = await model.generateContent(prompt)
-      const text = result.response.text()
-      return JSON.parse(text) as EmailSequenceResult
-    } catch (err) {
-      logger.error({ err }, 'Gemini generateSequence failed — using mock')
-      return MOCK_SEQUENCE
-    }
+Return JSON with exactly this shape:
+{
+  "step1": { "subject": "...", "body": "..." },
+  "step2": { "subject": "...", "body": "..." },
+  "step3": { "subject": "...", "body": "..." }
+}`
+
+    const result = await this.aiJson<EmailSequenceResult>(
+      'You are an expert cold email copywriter. Return only valid JSON.',
+      prompt
+    )
+    if (result?.step1?.body && result.step2?.body && result.step3?.body) return result
+
+    logger.error('No AI provider produced a sequence — refusing to send identical mock copy')
+    throw new Error('Could not generate email copy: no AI provider available')
   }
 
   async generateCampaignBlueprint(siteText: string, url: string, campaignType?: string): Promise<CampaignBlueprint> {
@@ -348,31 +313,7 @@ Return JSON array of exactly 4 segments:
   }
 
   async classifyAndDraftReply(incomingText: string, offerContext: string): Promise<ReplyClassification> {
-    if (!config.geminiApiKey) {
-      logger.warn('GEMINI_API_KEY not set — returning mock classification')
-      return { intent: AiIntent.OTHER, draftReply: 'Thank you for your reply. I will get back to you shortly.' }
-    }
-
-    try {
-      const model = this.getClient().getGenerativeModel({
-        model: 'gemini-2.5-flash',
-        generationConfig: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: SchemaType.OBJECT,
-            properties: {
-              intent: {
-                type: SchemaType.STRING,
-                enum: ['INTERESTED', 'OBJECTION', 'PRICE_QUERY', 'NOT_INTERESTED', 'OOO', 'OTHER'],
-              },
-              draftReply: { type: SchemaType.STRING },
-            },
-            required: ['intent', 'draftReply'],
-          },
-        },
-      })
-
-      const prompt = `Classify this email reply and draft a response.
+    const prompt = `Classify this email reply and draft a response.
 
 REPLY RECEIVED:
 ${incomingText}
@@ -388,16 +329,19 @@ INTENT OPTIONS:
 - OOO: Out-of-office auto-reply
 - OTHER: Anything else
 
-Draft a helpful, natural reply under 100 words. For NOT_INTERESTED, write an unsubscribe confirmation.`
+Draft a helpful, natural reply under 100 words. For NOT_INTERESTED, write an unsubscribe confirmation.
 
-      const result = await model.generateContent(prompt)
-      const text = result.response.text()
-      const parsed = JSON.parse(text) as ReplyClassification
-      return parsed
-    } catch (err) {
-      logger.error({ err }, 'Gemini classifyAndDraftReply failed')
-      return { intent: AiIntent.OTHER, draftReply: 'Thank you for your reply. I will follow up with you shortly.' }
-    }
+Return JSON: { "intent": "one of the options above", "draftReply": "..." }`
+
+    const result = await this.aiJson<ReplyClassification>(
+      'You are a sales reply assistant. Return only valid JSON.',
+      prompt
+    )
+    if (result?.intent && result.draftReply) return result
+
+    // A human reviews every reply before it is sent, so a neutral placeholder is safe here
+    logger.error('No AI provider classified the reply — flagging for human review')
+    return { intent: AiIntent.OTHER, draftReply: '' }
   }
 }
 

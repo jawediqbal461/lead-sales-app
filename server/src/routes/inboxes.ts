@@ -3,6 +3,13 @@ import { z } from 'zod'
 import { prisma } from '../lib/prisma'
 import { encrypt } from '../lib/crypto'
 import { config } from '../config'
+import { scheduleInboxPolling, unscheduleInboxPolling } from '../workers/imapWorker'
+
+const UpdateInboxSchema = z.object({
+  dailyCap: z.number().int().min(1).max(200).optional(),
+  isWarmupDone: z.boolean().optional(),
+  healthScore: z.number().int().min(0).max(100).optional(),
+})
 
 const CreateInboxSchema = z.object({
   domain: z.string().min(1),
@@ -55,17 +62,27 @@ export async function inboxRoutes(app: FastifyInstance): Promise<void> {
       data: { ...rest, encryptedSecret },
     })
 
+    if (inbox.isWarmupDone) await scheduleInboxPolling(inbox.id)
+
     const { encryptedSecret: __, ...safeInbox } = inbox
     return reply.code(201).send(safeInbox)
   })
 
   app.patch<{ Params: { id: string } }>('/api/inboxes/:id', async (req, reply) => {
     const { id } = req.params
-    const body = req.body as Partial<{ dailyCap: number; isWarmupDone: boolean; healthScore: number }>
-    return prisma.inbox.update({ where: { id }, data: body })
+    const body = UpdateInboxSchema.parse(req.body)
+
+    const inbox = await prisma.inbox.update({ where: { id }, data: body })
+
+    if (body.isWarmupDone === true) await scheduleInboxPolling(id)
+    if (body.isWarmupDone === false) await unscheduleInboxPolling(id)
+
+    const { encryptedSecret: _, ...safeInbox } = inbox
+    return safeInbox
   })
 
   app.delete<{ Params: { id: string } }>('/api/inboxes/:id', async (req, reply) => {
+    await unscheduleInboxPolling(req.params.id)
     await prisma.inbox.delete({ where: { id: req.params.id } })
     return reply.code(204).send()
   })

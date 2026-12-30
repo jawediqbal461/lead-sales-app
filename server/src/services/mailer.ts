@@ -15,16 +15,7 @@ export interface SendOptions {
 
 export class MailerService {
   async selectHealthyInbox(): Promise<Inbox | null> {
-    const inbox = await prisma.inbox.findFirst({
-      where: {
-        healthScore: { gt: 50 },
-        isWarmupDone: true,
-        sentToday: { lt: prisma.inbox.fields.dailyCap as unknown as number },
-      },
-      orderBy: { healthScore: 'desc' },
-    })
-
-    // Manual query since Prisma doesn't support field comparisons in where
+    // Filtered in JS because Prisma can't compare two columns in a where clause
     const inboxes = await prisma.inbox.findMany({
       where: {
         healthScore: { gt: 50 },
@@ -53,7 +44,6 @@ export class MailerService {
       port: inbox.smtpPort,
       secure: inbox.smtpPort === 465,
       auth: { user: inbox.email, pass: password },
-      tls: { rejectUnauthorized: false },
     })
   }
 
@@ -73,7 +63,13 @@ export class MailerService {
       msgOptions.references = options.references ?? options.inReplyTo
     }
 
-    const info = await transporter.sendMail(msgOptions)
+    let info
+    try {
+      info = await transporter.sendMail(msgOptions)
+    } catch (err) {
+      await this.markInboxError(inbox.id, (err as Error).message)
+      throw err
+    }
     const messageId = info.messageId as string
 
     // Increment daily counter

@@ -31,14 +31,17 @@ async function pollInbox(inboxId: string): Promise<void> {
     const lock = await client.getMailboxLock('INBOX')
 
     try {
-      // Fetch unseen messages from last 24 hours
+      // Unseen only — polling runs every 2 minutes, so re-reading seen mail
+      // would re-create the same reply record hundreds of times a day
       const since = new Date(Date.now() - 24 * 60 * 60 * 1000)
       const messages = client.fetch(
-        { since },
-        { envelope: true, source: true, headers: ['in-reply-to', 'references', 'from'] }
+        { since, seen: false },
+        { uid: true, envelope: true, source: true, headers: ['in-reply-to', 'references', 'from'] }
       )
 
+      const processedUids: number[] = []
       for await (const msg of messages) {
+        processedUids.push(msg.uid)
         const fromEmail = msg.envelope?.from?.[0]?.address?.toLowerCase()
         const inReplyTo = (msg.headers as Map<string, string> | undefined)?.get('in-reply-to') ?? ''
         const subject = msg.envelope?.subject ?? ''
@@ -129,6 +132,10 @@ async function pollInbox(inboxId: string): Promise<void> {
           'Reply processed'
         )
       }
+
+      if (processedUids.length > 0) {
+        await client.messageFlagsAdd({ uid: processedUids.join(',') }, ['\\Seen'], { uid: true })
+      }
     } finally {
       lock.release()
     }
@@ -139,7 +146,8 @@ async function pollInbox(inboxId: string): Promise<void> {
       data: { lastError: (err as Error).message },
     })
   } finally {
-    await client.logout()
+    // connect() may have failed, in which case logout throws and masks the real error
+    await client.logout().catch(() => client.close())
   }
 }
 
@@ -156,19 +164,26 @@ export function startImapWorker(): Worker {
   return worker
 }
 
-export async function scheduleImapPolling(): Promise<void> {
-  const { imapPollQueue } = await import('./queues')
-  const inboxes = await prisma.inbox.findMany({ where: { isWarmupDone: true } })
+const POLL_EVERY_MS = 2 * 60 * 1000
 
+export async function scheduleInboxPolling(inboxId: string): Promise<void> {
+  const { imapPollQueue } = await import('./queues')
+  await imapPollQueue.add(
+    `poll-${inboxId}`,
+    { inboxId },
+    { repeat: { every: POLL_EVERY_MS }, jobId: `imap-${inboxId}` }
+  )
+}
+
+export async function unscheduleInboxPolling(inboxId: string): Promise<void> {
+  const { imapPollQueue } = await import('./queues')
+  await imapPollQueue.removeRepeatable(`poll-${inboxId}`, { every: POLL_EVERY_MS }, `imap-${inboxId}`)
+}
+
+export async function scheduleImapPolling(): Promise<void> {
+  const inboxes = await prisma.inbox.findMany({ where: { isWarmupDone: true } })
   for (const inbox of inboxes) {
-    await imapPollQueue.add(
-      `poll-${inbox.id}`,
-      { inboxId: inbox.id },
-      {
-        repeat: { every: 2 * 60 * 1000 }, // every 2 minutes
-        jobId: `imap-${inbox.id}`,
-      }
-    )
+    await scheduleInboxPolling(inbox.id)
   }
   logger.info({ inboxCount: inboxes.length }, 'IMAP polling scheduled')
 }

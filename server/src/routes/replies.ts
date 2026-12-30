@@ -34,7 +34,10 @@ export async function replyRoutes(app: FastifyInstance): Promise<void> {
     if (!r.lead.email) return reply.code(400).send({ error: 'Lead has no email' })
 
     const { editedReply } = req.body as { editedReply?: string }
-    const bodyToSend = editedReply ?? r.aiDraftReply ?? ''
+    const bodyToSend = (editedReply ?? r.aiDraftReply ?? '').trim()
+    if (!bodyToSend) {
+      return reply.code(400).send({ error: 'Reply body is empty — write one before sending.' })
+    }
 
     const inbox = await mailerService.selectHealthyInbox()
     if (!inbox) return reply.code(503).send({ error: 'No healthy inbox available' })

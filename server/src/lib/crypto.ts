@@ -7,7 +7,12 @@ const TAG_LENGTH = 16
 
 function getKey(): Buffer {
   const hex = config.encryptionKey
-  if (hex.length !== 32) throw new Error('ENCRYPTION_KEY must be exactly 32 hex chars (16 bytes)')
+  // aes-256 needs a 32-byte key, which is 64 hex characters
+  if (!/^[0-9a-fA-F]{64}$/.test(hex)) {
+    throw new Error(
+      'ENCRYPTION_KEY must be 64 hex chars (32 bytes). Generate one with: openssl rand -hex 32'
+    )
+  }
   return Buffer.from(hex, 'hex')
 }
 

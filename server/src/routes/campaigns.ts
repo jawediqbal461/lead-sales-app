@@ -148,10 +148,14 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
       where: { campaignId: id, funnelStage: FunnelStage.COPY_APPROVED },
       include: {
         sequences: {
-          where: { stepNumber: 1, status: SequenceStatus.APPROVED },
+          where: { status: SequenceStatus.APPROVED },
         },
       },
     })
+
+    // Spread sends out so a batch doesn't leave the inbox in one burst
+    const jitter = (): number =>
+      Math.floor(Math.random() * (config.sendJitterMaxMs - config.sendJitterMinMs + 1)) + config.sendJitterMinMs
 
     let queued = 0
     const dailyLimit = campaign.dailyLimit
@@ -162,14 +166,14 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
       const step2DelayMs = config.step2DelayDays * 24 * 60 * 60 * 1000
       const step3DelayMs = config.step3DelayDays * 24 * 60 * 60 * 1000
 
-      await sendQueue.add('send', { sequenceId: step1.id }, { delay: 0 })
+      await sendQueue.add('send', { sequenceId: step1.id }, { delay: jitter() })
 
       // Schedule step 2 and 3
       const step2 = lead.sequences.find((s) => s.stepNumber === 2)
       const step3 = lead.sequences.find((s) => s.stepNumber === 3)
 
-      if (step2) await sendQueue.add('send', { sequenceId: step2.id }, { delay: step2DelayMs })
-      if (step3) await sendQueue.add('send', { sequenceId: step3.id }, { delay: step3DelayMs })
+      if (step2) await sendQueue.add('send', { sequenceId: step2.id }, { delay: step2DelayMs + jitter() })
+      if (step3) await sendQueue.add('send', { sequenceId: step3.id }, { delay: step3DelayMs + jitter() })
 
       await prisma.lead.update({
         where: { id: lead.id },

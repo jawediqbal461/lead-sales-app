@@ -4,16 +4,9 @@ import { prisma } from '../lib/prisma'
 import { logger } from '../lib/logger'
 import { mailerService } from '../services/mailer'
 import { FunnelStage, SequenceStatus } from '@prisma/client'
-import { config } from '../config'
 
 export interface SendJobData {
   sequenceId: string
-}
-
-function jitterDelay(): number {
-  const min = config.sendJitterMinMs
-  const max = config.sendJitterMaxMs
-  return Math.floor(Math.random() * (max - min + 1)) + min
 }
 
 export function startSendWorker(): Worker {
@@ -53,17 +46,6 @@ export function startSendWorker(): Worker {
         throw new Error('No healthy inbox with remaining quota — will retry')
       }
 
-      // Apply jitter delay
-      const delay = jitterDelay()
-      await new Promise((r) => setTimeout(r, delay))
-
-      // Re-check status after delay (another job might have cancelled)
-      const fresh = await prisma.emailSequence.findUnique({ where: { id: sequenceId } })
-      if (fresh?.status === SequenceStatus.CANCELLED) {
-        logger.info({ sequenceId }, 'Sequence cancelled during jitter — skipping')
-        return
-      }
-
       const messageId = await mailerService.sendEmail(inbox, {
         to: sequence.lead.email,
         subject: sequence.subject,
@@ -90,13 +72,17 @@ export function startSendWorker(): Worker {
   )
 
   worker.on('failed', async (job, err) => {
-    logger.error({ jobId: job?.id, err }, 'Send job failed')
-    if (job?.data.sequenceId) {
-      await prisma.emailSequence.update({
-        where: { id: job.data.sequenceId },
-        data: { status: SequenceStatus.FAILED },
-      }).catch(() => {})
-    }
+    logger.error({ jobId: job?.id, err: err.message }, 'Send job failed')
+    if (!job?.data.sequenceId) return
+
+    // Only give up once BullMQ has exhausted its retries
+    const attemptsAllowed = job.opts.attempts ?? 1
+    if (job.attemptsMade < attemptsAllowed) return
+
+    await prisma.emailSequence.update({
+      where: { id: job.data.sequenceId },
+      data: { status: SequenceStatus.FAILED },
+    }).catch(() => {})
   })
 
   return worker
