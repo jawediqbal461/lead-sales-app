@@ -1,8 +1,8 @@
-import React from 'react'
-import { useQuery } from '@tanstack/react-query'
+import React, { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Users, Mail, MessageSquare, TrendingUp, DollarSign, CheckCircle, Target } from 'lucide-react'
 import { StatsCard } from '../components/ui/StatsCard'
-import { getCampaigns } from '../api/client'
+import { getCampaigns, api } from '../api/client'
 import { Link } from 'react-router-dom'
 
 interface Campaign {
@@ -36,10 +36,22 @@ const funnelStages = [
 ]
 
 export function Dashboard() {
+  const queryClient = useQueryClient()
+  const [deletingId, setDeletingId] = useState<string | null>(null)
   const { data: campaigns = [], isLoading } = useQuery({
     queryKey: ['campaigns'],
     queryFn: getCampaigns,
   })
+
+  const handleDelete = async (id: string, name: string) => {
+    if (!confirm(`Delete campaign "${name}"? This will also delete all its leads.`)) return
+    setDeletingId(id)
+    try {
+      await api.delete(`/campaigns/${id}`)
+      queryClient.invalidateQueries({ queryKey: ['campaigns'] })
+    } catch { alert('Failed to delete. Try again.') }
+    finally { setDeletingId(null) }
+  }
 
   const totalLeads = campaigns.reduce((s: number, c: Campaign) => s + (c._count?.leads ?? 0), 0)
 
@@ -126,9 +138,16 @@ export function Dashboard() {
                   </td>
                   <td className="px-5 py-3 text-gray-500">{c._count?.leads ?? 0}</td>
                   <td className="px-5 py-3">
-                    <Link to={`/campaigns/${c.id}`} className="text-brand-500 hover:underline text-xs">
-                      View →
-                    </Link>
+                    <div className="flex items-center gap-3">
+                      <Link to={`/campaigns/${c.id}`} className="text-brand-500 hover:underline text-xs">View →</Link>
+                      <button
+                        onClick={() => handleDelete(c.id, c.name)}
+                        disabled={deletingId === c.id}
+                        className="text-red-400 hover:text-red-600 text-xs disabled:opacity-50"
+                      >
+                        {deletingId === c.id ? '...' : 'Delete'}
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
