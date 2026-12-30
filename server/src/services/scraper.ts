@@ -1,19 +1,24 @@
 import * as cheerio from 'cheerio'
 import axios from 'axios'
 import { logger } from '../lib/logger'
+import { extractSocials, SocialProfiles } from './social'
 
 const EMAIL_REGEX = /[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}/g
 const IGNORE_DOMAINS = ['example.com', 'sentry.io', 'w3.org', 'schema.org', 'google.com']
+
+// Form placeholders and sample text that look like addresses
+const PLACEHOLDER = /^(you|your|yourname|name|firstname|john\.?doe|jane\.?doe|user|username|email)@|@(example\.|company\.com|domain\.com|yourdomain|yoursite|yourcompany|email\.com|website\.com|test\.com|mail\.com$)/i
 
 export interface ScrapedData {
   context: string
   emails: string[]
   title?: string
+  socials: SocialProfiles
 }
 
 export class ScraperService {
   async scrapeWebsite(url: string): Promise<ScrapedData> {
-    if (!url) return { context: '', emails: [] }
+    if (!url) return { context: '', emails: [], socials: {} }
 
     const normalizedUrl = url.startsWith('http') ? url : `https://${url}`
 
@@ -54,34 +59,39 @@ export class ScraperService {
       // Extract emails from full HTML (not just visible text)
       const allEmails = (html.match(EMAIL_REGEX) ?? [])
         .filter((e) => !IGNORE_DOMAINS.some((d) => e.includes(d)))
-        .filter((e) => !e.includes('.png') && !e.includes('.jpg'))
+        .filter((e) => !/\.(png|jpe?g|gif|svg|webp)$/i.test(e) && !PLACEHOLDER.test(e))
 
-      const emails = [...new Set(allEmails)].slice(0, 5)
+      // The company's own domain beats an agency or plugin address found in the page source
+      const host = new URL(normalizedUrl).hostname.replace(/^www\./, '')
+      const ownFirst = (e: string) => (e.toLowerCase().endsWith(`@${host}`) ? 0 : 1)
+      const emails = [...new Set(allEmails)].sort((a, b) => ownFirst(a) - ownFirst(b)).slice(0, 5)
 
       logger.debug({ url, emailsFound: emails.length }, 'Scraped website')
-      return { context, emails, title }
+      return { context, emails, title, socials: extractSocials(html) }
     } catch (err) {
       const message = (err as Error).message
       logger.warn({ url, err: message }, 'Scrape failed')
-      return { context: `Website at ${url} — scrape failed: ${message}`, emails: [] }
+      return { context: `Website at ${url} — scrape failed: ${message}`, emails: [], socials: {} }
     }
   }
 
-  async scrapeContactPage(baseUrl: string): Promise<string[]> {
+  async scrapeContactPage(baseUrl: string): Promise<{ emails: string[]; socials: SocialProfiles }> {
     const contactPaths = ['/contact', '/contact-us', '/about', '/about-us']
     const allEmails: string[] = []
+    let socials: SocialProfiles = {}
 
     for (const path of contactPaths) {
       try {
         const url = new URL(path, baseUrl).toString()
-        const { emails } = await this.scrapeWebsite(url)
-        allEmails.push(...emails)
+        const page = await this.scrapeWebsite(url)
+        allEmails.push(...page.emails)
+        socials = { ...page.socials, ...socials }
         if (allEmails.length > 0) break
       } catch {
         // skip
       }
     }
-    return [...new Set(allEmails)]
+    return { emails: [...new Set(allEmails)], socials }
   }
 }
 

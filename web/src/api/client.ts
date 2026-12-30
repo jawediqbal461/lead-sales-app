@@ -59,6 +59,8 @@ export const approveLeads = (id: string, data: unknown) =>
 export const launchCampaign = (id: string) => api.post(`/campaigns/${id}/launch`).then((r) => r.data)
 
 // Leads
+export const findSocials = (campaignId: string) => api.post(`/campaigns/${campaignId}/find-socials`).then((r) => r.data)
+export const draftDm = (leadId: string) => api.post(`/leads/${leadId}/dm-draft`).then((r) => r.data)
 export const getLead = (id: string) => api.get(`/leads/${id}`).then((r) => r.data)
 export const updateLead = (id: string, data: unknown) => api.patch(`/leads/${id}`, data).then((r) => r.data)
 export const convertLead = (leadId: string, data: unknown) =>

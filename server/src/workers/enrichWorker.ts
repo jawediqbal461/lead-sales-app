@@ -3,6 +3,7 @@ import { redis } from '../lib/redis'
 import { prisma } from '../lib/prisma'
 import { logger } from '../lib/logger'
 import { scraperService } from '../services/scraper'
+import { extractSocials, SocialProfiles } from '../services/social'
 import { verifyQueue } from './queues'
 
 export interface EnrichJobData {
@@ -19,30 +20,36 @@ export function startEnrichWorker(): Worker {
 
       let email = lead.email
       let context = lead.scrapedContext ?? ''
+      // Some map listings give a social page as the website; there is nothing to crawl there
+      let socials: SocialProfiles = extractSocials(lead.website ?? '')
+      const isSocialSite = !!(socials.instagram || socials.facebook)
 
-      if (lead.website) {
+      if (lead.website && !isSocialSite) {
         const scraped = await scraperService.scrapeWebsite(lead.website)
         context = scraped.context
+        socials = scraped.socials
+        email = email ?? scraped.emails[0] ?? null
 
-        // If the discovery source gave no email, try the contact page
-        if (!email && scraped.emails.length > 0) {
-          email = scraped.emails[0]
-        } else if (!email) {
-          const contactEmails = await scraperService.scrapeContactPage(lead.website)
-          if (contactEmails.length > 0) email = contactEmails[0]
+        // Try the contact page for whatever the homepage did not have
+        if (!email || (!socials.instagram && !socials.facebook)) {
+          const contact = await scraperService.scrapeContactPage(lead.website)
+          email = email ?? contact.emails[0] ?? null
+          socials = { ...contact.socials, ...socials }
         }
       }
 
       await prisma.lead.update({
         where: { id: leadId },
         data: {
-          email: email ?? lead.email,
+          email,
           scrapedContext: context || lead.scrapedContext,
+          instagramUrl: socials.instagram ?? lead.instagramUrl,
+          facebookUrl: socials.facebook ?? lead.facebookUrl,
         },
       })
 
-      // Queue verification if we have an email
-      if (email) {
+      // Only verify addresses that have not been checked yet
+      if (email && lead.emailStatus === 'PENDING') {
         await verifyQueue.add('verify', { leadId }, { attempts: 3 })
       }
 

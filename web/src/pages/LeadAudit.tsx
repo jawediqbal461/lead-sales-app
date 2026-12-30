@@ -1,7 +1,9 @@
 import React, { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { getCampaign, getCampaignLeads, approveLeads } from '../api/client'
+import { getCampaign, getCampaignLeads, approveLeads, findSocials } from '../api/client'
+import { SocialCell, needsDm } from '../components/SocialCell'
+import { downloadCsv } from '../lib/csv'
 import { EmailStatusBadge, FunnelStageBadge } from '../components/ui/Badge'
 import { CheckCircle, XCircle, ExternalLink } from 'lucide-react'
 
@@ -14,6 +16,10 @@ interface Lead {
   funnelStage: string
   scrapedContext: string | null
   phone: string | null
+  instagramUrl: string | null
+  facebookUrl: string | null
+  dmSentAt: string | null
+  sequences?: { sentAt: string | null }[]
 }
 
 export function LeadAudit() {
@@ -44,6 +50,16 @@ export function LeadAudit() {
       navigate(`/campaigns/${campaignId}/copy`)
     },
   })
+
+  const [onlyDm, setOnlyDm] = useState(false)
+  const socialsMutation = useMutation({ mutationFn: () => findSocials(campaignId!) })
+  const tableLeads = onlyDm ? leads.filter(needsDm) : leads
+
+  const exportCsv = () =>
+    downloadCsv('leads.csv', [
+      ['Business', 'Website', 'Email', 'Email status', 'Phone', 'Instagram', 'Facebook', 'Stage'],
+      ...leads.map((l: Lead) => [l.businessName, l.website, l.email, l.emailStatus, l.phone, l.instagramUrl, l.facebookUrl, l.funnelStage]),
+    ])
 
   const validLeads = leads.filter((l: Lead) => l.emailStatus === 'VALID' || l.emailStatus === 'RISKY')
   const shownLeads = leads.filter((l: Lead) => !rejectedIds.has(l.id))
@@ -110,6 +126,22 @@ export function LeadAudit() {
         </button>
       </div>
 
+      <div className="flex flex-wrap items-center gap-4 text-sm">
+        <button onClick={() => socialsMutation.mutate()} disabled={socialsMutation.isPending} className="border border-gray-300 rounded-lg px-4 py-1.5 text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+          Find Instagram / Facebook
+        </button>
+        <button onClick={exportCsv} disabled={leads.length === 0} className="border border-gray-300 rounded-lg px-4 py-1.5 text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+          Download list (CSV)
+        </button>
+        <label className="flex items-center gap-2 text-gray-600">
+          <input type="checkbox" checked={onlyDm} onChange={(e) => setOnlyDm(e.target.checked)} />
+          Only leads waiting for a DM ({leads.filter(needsDm).length})
+        </label>
+        {socialsMutation.isSuccess && (
+          <span className="text-gray-500">Checking {socialsMutation.data.queued} websites. Profiles appear as they are found.</span>
+        )}
+      </div>
+
       {mutation.isSuccess && (
         <div className="bg-green-50 border border-green-200 text-green-700 text-sm px-4 py-3 rounded-lg">
           ✓ Leads approved. AI sequences are being generated...
@@ -120,12 +152,13 @@ export function LeadAudit() {
       {isLoading ? (
         <div className="bg-white rounded-lg border border-gray-200 p-8 text-center text-gray-400">Loading leads...</div>
       ) : (
-        <div className="bg-white rounded-lg border border-gray-200 overflow-hidden">
+        <div className="bg-white rounded-lg border border-gray-200 overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-xs text-gray-400 uppercase border-b border-gray-100 bg-gray-50">
                 <th className="px-4 py-3 text-left">Business</th>
                 <th className="px-4 py-3 text-left">Email</th>
+                <th className="px-4 py-3 text-left">Social</th>
                 <th className="px-4 py-3 text-left">Email Status</th>
                 <th className="px-4 py-3 text-left">Stage</th>
                 <th className="px-4 py-3 text-left">Context</th>
@@ -133,7 +166,7 @@ export function LeadAudit() {
               </tr>
             </thead>
             <tbody>
-              {leads.map((lead: Lead) => (
+              {tableLeads.map((lead: Lead) => (
                 <React.Fragment key={lead.id}>
                   <tr className={`border-b border-gray-50 hover:bg-gray-50 ${rejectedIds.has(lead.id) ? 'opacity-40 line-through' : ''}`}>
                     <td className="px-4 py-3">
@@ -145,6 +178,7 @@ export function LeadAudit() {
                       )}
                     </td>
                     <td className="px-4 py-3 text-gray-600 text-xs">{lead.email ?? '—'}</td>
+                    <td className="px-4 py-3"><SocialCell lead={lead} /></td>
                     <td className="px-4 py-3"><EmailStatusBadge status={lead.emailStatus} /></td>
                     <td className="px-4 py-3"><FunnelStageBadge stage={lead.funnelStage} /></td>
                     <td className="px-4 py-3">
@@ -174,7 +208,7 @@ export function LeadAudit() {
                   </tr>
                   {expandedId === lead.id && (
                     <tr>
-                      <td colSpan={6} className="px-4 pb-3">
+                      <td colSpan={7} className="px-4 pb-3">
                         <div className="bg-gray-50 rounded p-3 text-xs text-gray-600 leading-relaxed">
                           {lead.scrapedContext}
                         </div>

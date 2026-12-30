@@ -81,6 +81,9 @@ model Lead {
   email          String?
   emailStatus    EmailStatus @default(PENDING) @map("email_status")
   scrapedContext String?     @map("scraped_context")
+  instagramUrl   String?     @map("instagram_url")
+  facebookUrl    String?     @map("facebook_url")
+  dmSentAt       DateTime?   @map("dm_sent_at")
   funnelStage    FunnelStage @default(NEW) @map("funnel_stage")
   createdAt      DateTime    @default(now()) @map("created_at")
   campaign       Campaign    @relation(fields: [campaignId], references: [id], onDelete: Cascade)

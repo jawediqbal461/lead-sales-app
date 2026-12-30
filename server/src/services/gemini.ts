@@ -154,6 +154,23 @@ Return JSON with exactly this shape:
     return result
   }
 
+  async draftDirectMessage(leadContext: string, offer: string): Promise<{ message: string }> {
+    return this.aiJson<{ message: string }>(
+      'You write short, honest social media messages. Return only valid JSON.',
+      `Write one Instagram/Facebook direct message to this business.
+
+BUSINESS:
+${leadContext}
+
+OUR OFFER:
+${offer}
+
+Under 60 words, plain and friendly, one question at the end. Do not invent facts about them or claim results. No placeholders.
+Return JSON: { "message": "..." }`,
+      (r) => typeof r?.message === 'string' && r.message.trim()
+    )
+  }
+
   async generateCampaignBlueprint(siteText: string, url: string, campaignType?: string): Promise<CampaignBlueprint> {
     const typeInstructions: Record<string, string> = {
       direct_outreach: `TARGET TYPE: Direct B2B Outreach

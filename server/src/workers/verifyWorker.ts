@@ -26,7 +26,8 @@ export function startVerifyWorker(): Worker {
         where: { id: leadId },
         data: {
           emailStatus,
-          funnelStage: FunnelStage.VERIFIED,
+          // Never move a lead that is already further along back to the start
+          funnelStage: lead.funnelStage === FunnelStage.NEW ? FunnelStage.VERIFIED : lead.funnelStage,
         },
       })
 

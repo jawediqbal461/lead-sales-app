@@ -2,7 +2,7 @@ import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma'
 import { logger } from '../lib/logger'
-import { scrapeQueue, aiCopyQueue, sendQueue } from '../workers/queues'
+import { scrapeQueue, aiCopyQueue, sendQueue, enrichQueue } from '../workers/queues'
 import { CampaignStatus, EmailStatus, FunnelStage, SequenceStatus, GenerationMode } from '@prisma/client'
 import { config } from '../config'
 import axios from 'axios'
@@ -92,6 +92,16 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
       return leads
     }
   )
+
+  // Backfill profiles for leads collected before they were being saved
+  app.post<{ Params: { id: string } }>('/api/campaigns/:id/find-socials', async (req) => {
+    const leads = await prisma.lead.findMany({
+      where: { campaignId: req.params.id, website: { not: null }, instagramUrl: null, facebookUrl: null },
+      select: { id: true },
+    })
+    for (const { id } of leads) await enrichQueue.add('enrich', { leadId: id })
+    return { queued: leads.length }
+  })
 
   // Gate #1: Approve leads and trigger AI copy generation
   app.post<{ Params: { id: string } }>('/api/campaigns/:id/approve-leads', async (req, reply) => {
