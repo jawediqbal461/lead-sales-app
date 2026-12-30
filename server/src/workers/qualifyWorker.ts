@@ -3,6 +3,7 @@ import { redis } from '../lib/redis'
 import { prisma } from '../lib/prisma'
 import { logger } from '../lib/logger'
 import { geminiService } from '../services/gemini'
+import { typeOf } from '../services/campaignTypes'
 import { verifierService } from '../services/verifier'
 
 const BATCH = 10
@@ -26,6 +27,7 @@ export function startQualifyWorker(): Worker {
         tried.push(...leads.map((l) => l.id))
 
         const results = await geminiService.qualifyLeads(
+          typeOf(campaign),
           `${campaign.offerPrompt}\nTARGET BUYERS: ${campaign.niche}`,
           leads.map((l, i) => ({
             i: i + 1,

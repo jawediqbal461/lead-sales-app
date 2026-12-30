@@ -5,6 +5,8 @@ import { geminiService } from '../services/gemini'
 import { FunnelStage, EmailStatus } from '@prisma/client'
 import { aiCopyQueue } from '../workers/queues'
 import { sendToLeads, moveLeads } from '../services/pipeline'
+import { typeOf } from '../services/campaignTypes'
+import { importLeads, ImportSchema } from '../services/importLeads'
 
 const UpdateLeadSchema = z.object({
   funnelStage: z.nativeEnum(FunnelStage).optional(),
@@ -25,10 +27,17 @@ export async function leadRoutes(app: FastifyInstance): Promise<void> {
         campaignId: campaignId ?? undefined,
         funnelStage: stage ? (stage as FunnelStage) : undefined,
       },
-      include: { sequences: { orderBy: { stepNumber: 'asc' } }, campaign: { select: { name: true } } },
+      include: { sequences: { orderBy: { stepNumber: 'asc' } }, campaign: { select: { name: true, campaignType: true } } },
       orderBy: [{ fitScore: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
       take: 2000,
     })
+  })
+
+  // Leads the user already has, typed in or uploaded
+  app.post('/api/leads/import', { bodyLimit: 3 * 1024 * 1024 }, async (req, reply) => {
+    const result = await importLeads(ImportSchema.parse(req.body))
+    if (!result) return reply.code(404).send({ error: 'Campaign not found' })
+    return result
   })
 
   app.post('/api/leads/bulk', async (req) => {
@@ -100,12 +109,19 @@ export async function leadRoutes(app: FastifyInstance): Promise<void> {
     const lead = await prisma.lead.findUnique({ where: { id: req.params.id }, include: { campaign: true } })
     if (!lead) return reply.code(404).send({ error: 'Lead not found' })
     const context = `${lead.businessName}\n${lead.website ?? ''}\n${(lead.scrapedContext ?? '').slice(0, 1200)}`
-    return geminiService.draftDirectMessage(context, lead.campaign.offerPrompt)
+    return geminiService.draftDirectMessage(context, lead.campaign.offerPrompt, typeOf(lead.campaign))
   })
 
   app.patch<{ Params: { id: string } }>('/api/leads/:id', async (req, reply) => {
     const { id } = req.params
     const data = UpdateLeadSchema.parse(req.body)
+    // A first message sent by hand puts the lead into follow-up, the same as a first email
+    if (data.dmSentAt) {
+      await prisma.lead.updateMany({
+        where: { id, funnelStage: { in: [FunnelStage.NEW, FunnelStage.VERIFIED] } },
+        data: { funnelStage: FunnelStage.CONTACTED },
+      })
+    }
     return prisma.lead.update({ where: { id }, data })
   })
 

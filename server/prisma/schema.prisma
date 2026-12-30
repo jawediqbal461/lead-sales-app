@@ -28,6 +28,7 @@ model Campaign {
   niche          String
   location       String
   offerPrompt    String         @map("offer_prompt")
+  campaignType   String?        @map("campaign_type")
   status         CampaignStatus @default(DRAFT)
   dailyLimit     Int            @default(20) @map("daily_limit")
   sourceUrl      String?        @map("source_url")

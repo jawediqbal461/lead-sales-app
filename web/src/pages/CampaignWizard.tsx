@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { createCampaign, analyzeSite, suggestAudiences, createFromSite, approveBlueprint } from '../api/client'
+import { useCampaignTypes, withProduct } from '../lib/campaignTypes'
 
 const apiError = (err: unknown, fallback: string): string => {
   const data = (err as { response?: { data?: { message?: string; error?: string } } }).response?.data
@@ -87,7 +88,8 @@ export function CampaignWizard() {
   const [selectedSegmentIds, setSelectedSegmentIds] = useState<Set<string>>(new Set())
   const [location, setLocation] = useState('')
   const [tone, setTone] = useState('Conversational')
-  const [followUpDays, setFollowUpDays] = useState([3, 7])
+  const [offer, setOffer] = useState('')
+  const types = useCampaignTypes()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [blueprintId, setBlueprintId] = useState('')
@@ -119,6 +121,8 @@ export function CampaignWizard() {
 
   const handleTypeSelect = async (type: string) => {
     setCampaignType(type)
+    const suggested = types.find((t) => t.key === type)?.defaultOffer
+    setOffer(suggested ? withProduct(suggested, `${analysis?.business_name} (${siteUrl})`) : analysis?.offer_one_liner ?? '')
     setError(''); setLoading(true)
     setStep(3)
     try {
@@ -135,7 +139,7 @@ export function CampaignWizard() {
     if (selected.length === 0) { setError('Select at least one audience segment'); return }
     setError(''); setLoading(true)
     try {
-      const res = await createFromSite({ url: siteUrl, campaignType, selectedSegments: selected, siteText, analysis, location, tone })
+      const res = await createFromSite({ url: siteUrl, campaignType, selectedSegments: selected, siteText, analysis, location, tone, offer })
       setBlueprint(res.blueprint as Blueprint)
       setBlueprintId(res.campaign_id as string)
       setStep(6)
@@ -150,7 +154,7 @@ export function CampaignWizard() {
       await approveBlueprint(blueprintId, {
         name: blueprint.campaign_name, niche: blueprint.icp,
         offerPrompt: blueprint.offer_summary,
-        aiBriefJson: { ...blueprint, campaign_type: campaignType, location, tone, followUpDays },
+        aiBriefJson: { ...blueprint, campaign_type: campaignType, location, tone },
       })
       queryClient.invalidateQueries({ queryKey: ['campaigns'] })
       navigate(`/campaigns/${blueprintId}`)
@@ -362,20 +366,10 @@ export function CampaignWizard() {
         </div>
 
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">🔁 Follow-up Schedule</label>
-          <div className="flex items-center gap-3 text-sm text-gray-600">
-            <span>Email 1: Day 1</span>
-            <span className="text-gray-400">→</span>
-            <span>Follow-up 1: Day
-              <input type="number" value={followUpDays[0]} onChange={(e) => setFollowUpDays([+e.target.value, followUpDays[1]])}
-                className="w-12 mx-1 border border-gray-300 rounded px-1 py-0.5 text-center" min={1} max={14} />
-            </span>
-            <span className="text-gray-400">→</span>
-            <span>Follow-up 2: Day
-              <input type="number" value={followUpDays[1]} onChange={(e) => setFollowUpDays([followUpDays[0], +e.target.value])}
-                className="w-12 mx-1 border border-gray-300 rounded px-1 py-0.5 text-center" min={1} max={30} />
-            </span>
-          </div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">Your offer to these leads</label>
+          <textarea value={offer} onChange={(e) => setOffer(e.target.value)} rows={4} aria-label="Your offer"
+            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          <p className="text-xs text-gray-400 mt-1">Emails and DMs state these terms. Follow-ups go on day 3 and day 7 and stop when they reply.</p>
         </div>
 
         <div className="bg-gray-50 border border-gray-200 rounded-xl p-4 text-sm">

@@ -32,7 +32,8 @@ export function Sidebar() {
       </div>
       <nav className="flex-1 p-3 space-y-1">
         <NavLink to="/" end className={linkClass}><LayoutDashboard size={16} />Dashboard</NavLink>
-        <NavLink to="/campaigns/new" className={linkClass}><Megaphone size={16} />New Campaign</NavLink>
+        <NavLink to="/campaigns" end className={linkClass}><Megaphone size={16} />Campaigns &amp; Offers</NavLink>
+        <NavLink to="/campaigns/new" className={linkClass}><Zap size={16} />Find Leads with AI</NavLink>
 
         <div className="px-3 pt-4 pb-1 text-xs uppercase text-gray-500">Pipeline</div>
         {STEPS.map((step, i) => (

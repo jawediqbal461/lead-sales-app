@@ -75,6 +75,21 @@ export class ScraperService {
     }
   }
 
+  async scrapeYouTubeChannel(url: string): Promise<ScrapedData> {
+    try {
+      const { data } = await axios.get(url, { timeout: 15000, headers: { 'Accept-Language': 'en' } })
+      const raw = /"channelMetadataRenderer":\{"title":"(?:[^"\\]|\\.)*","description":"((?:[^"\\]|\\.)*)"/.exec(data as string)?.[1]
+      const description = raw ? (JSON.parse(`"${raw}"`) as string) : ''
+      const emails = (description.match(EMAIL_REGEX) ?? []).filter((e) => !PLACEHOLDER.test(e))
+      // Descriptions usually give social links without "https://"
+      const linked = description.replace(/(^|[\s:(])(?:www\.)?(instagram|facebook)\.com\//gi, '$1https://www.$2.com/')
+      return { context: description.slice(0, 1500), emails: [...new Set(emails)].slice(0, 3), socials: extractSocials(linked) }
+    } catch (err) {
+      logger.warn({ url, err: (err as Error).message }, 'Channel lookup failed')
+      return { context: '', emails: [], socials: {} }
+    }
+  }
+
   async scrapeContactPage(baseUrl: string): Promise<{ emails: string[]; socials: SocialProfiles }> {
     const contactPaths = ['/contact', '/contact-us', '/about', '/about-us']
     const allEmails: string[] = []

@@ -3,6 +3,7 @@ import { redis } from '../lib/redis'
 import { prisma } from '../lib/prisma'
 import { logger } from '../lib/logger'
 import { findLeads } from '../services/leadSources'
+import { typeOf } from '../services/campaignTypes'
 import { enrichQueue } from './queues'
 import { CampaignStatus } from '@prisma/client'
 
@@ -31,7 +32,7 @@ export function startScrapeWorker(): Worker {
       const places = []
       for (const q of queries) {
         try {
-          places.push(...(await findLeads(q, campaign.location, perQuery)))
+          places.push(...(await findLeads(q, campaign.location, perQuery, typeOf(campaign).key)))
         } catch (err) {
           logger.warn({ campaignId, query: q, err: (err as Error).message }, 'Query failed')
         }
@@ -54,6 +55,8 @@ export function startScrapeWorker(): Worker {
             website: place.website,
             phone: place.phone,
             email: place.email,
+            scrapedContext: place.context,
+            instagramUrl: place.instagram,
           },
         })
         createdLeads.push(lead.id)

@@ -24,7 +24,13 @@ export function startEnrichWorker(): Worker {
       let socials: SocialProfiles = extractSocials(lead.website ?? '')
       const isSocialSite = !!(socials.instagram || socials.facebook)
 
-      if (lead.website && !isSocialSite) {
+      const host = lead.website ?? ''
+      if (/youtube\.com\/(@|channel\/|c\/|user\/)/i.test(host)) {
+        const channel = await scraperService.scrapeYouTubeChannel(host)
+        context = channel.context ? `${context}\n${channel.context}`.trim() : context
+        socials = channel.socials
+        email = email ?? channel.emails[0] ?? null
+      } else if (lead.website && !isSocialSite && !/tiktok\.com/i.test(host)) {
         const scraped = await scraperService.scrapeWebsite(lead.website)
         context = scraped.context
         socials = scraped.socials
@@ -51,7 +57,7 @@ export function startEnrichWorker(): Worker {
       await queueQualify(lead.campaignId)
 
       // Only verify addresses that have not been checked yet
-      if (email && lead.emailStatus === 'PENDING') {
+      if (email && lead.emailStatus === 'PENDING') { // includes addresses typed in by hand
         await verifyQueue.add('verify', { leadId }, { attempts: 3 })
       }
 

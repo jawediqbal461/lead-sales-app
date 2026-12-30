@@ -4,6 +4,9 @@ export interface RawLead {
   phone?: string
   email?: string
   address?: string
+  /** Text to judge the lead by when there is no company site to crawl */
+  context?: string
+  instagram?: string
 }
 
 export interface LeadSource {

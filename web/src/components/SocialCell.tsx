@@ -4,6 +4,7 @@ import { draftDm, updateLead } from '../api/client'
 
 interface SocialLead {
   id: string
+  website: string | null
   instagramUrl: string | null
   facebookUrl: string | null
   dmSentAt: string | null
@@ -13,10 +14,13 @@ interface SocialLead {
 
 const NO_REPLY_DAYS = 3
 
+const creatorPage = (lead: SocialLead) => (/^https:\/\/www\.(youtube|tiktok)\.com\//.test(lead.website ?? '') ? lead.website! : null)
+const reachable = (lead: SocialLead) => !!(lead.instagramUrl || lead.facebookUrl || creatorPage(lead))
+
 /** Emailed a few days ago, still silent and not yet messaged. */
 export function needsDm(lead: SocialLead): boolean {
   if (lead.funnelStage !== 'CONTACTED' || lead.dmSentAt) return false
-  if (!lead.instagramUrl && !lead.facebookUrl) return false
+  if (!reachable(lead)) return false
   const cutoff = Date.now() - NO_REPLY_DAYS * 24 * 60 * 60 * 1000
   return !!lead.sequences?.some((s) => s.sentAt && new Date(s.sentAt).getTime() < cutoff)
 }
@@ -35,11 +39,12 @@ export function SocialCell({ lead }: { lead: SocialLead }) {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['leads'] }),
   })
 
-  if (!lead.instagramUrl && !lead.facebookUrl) return <span className="text-xs text-gray-300">—</span>
+  if (!reachable(lead)) return <span className="text-xs text-gray-300">—</span>
 
   return (
     <div className="space-y-1 text-xs">
       <div className="flex gap-2">
+        {creatorPage(lead) && <a href={creatorPage(lead)!} target="_blank" rel="noopener noreferrer" className="text-red-600 hover:underline">{lead.website!.includes('tiktok') ? 'TikTok' : 'YouTube'}</a>}
         {lead.instagramUrl && <a href={lead.instagramUrl} target="_blank" rel="noopener noreferrer" className="text-pink-600 hover:underline">Instagram</a>}
         {lead.facebookUrl && <a href={lead.facebookUrl} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">Facebook</a>}
       </div>

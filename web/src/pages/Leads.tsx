@@ -6,12 +6,14 @@ import { getAllLeads, getCampaigns, bulkLeads, updateLead, findSocials, scoreLea
 import { EmailStatusBadge, FunnelStageBadge } from '../components/ui/Badge'
 import { SocialCell, needsDm } from '../components/SocialCell'
 import { downloadCsv } from '../lib/csv'
+import { AddLeads } from '../components/AddLeads'
+import { typeKey, useCampaignTypes } from '../lib/campaignTypes'
 import { ExternalLink, X } from 'lucide-react'
 
 interface Lead {
   id: string
   campaignId: string
-  campaign: { name: string }
+  campaign: { name: string; campaignType: string | null }
   businessName: string
   website: string | null
   email: string | null
@@ -116,6 +118,14 @@ export function Leads({ step }: { step?: StepKey }) {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [openId, setOpenId] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
+  const [adding, setAdding] = useState(false)
+  const [leadType, setLeadType] = useState('')
+  const types = useCampaignTypes()
+  // Scored as something this kind of campaign is not looking for
+  const wrongType = (l: Lead) => {
+    const wanted = types.find((t) => t.key === typeKey(l.campaign))?.leadTypes
+    return !!wanted && l.fitScore !== null && !!l.leadType && !wanted.includes(l.leadType)
+  }
 
   const { data: all = [], isLoading, isError } = useQuery<Lead[]>({ queryKey: ['leads'], queryFn: getAllLeads, refetchInterval: 8000 })
   const { data: campaigns = [] } = useQuery<{ id: string; name: string; _count: { leads: number } }[]>({ queryKey: ['campaigns'], queryFn: getCampaigns })
@@ -147,7 +157,10 @@ export function Leads({ step }: { step?: StepKey }) {
   const inStep = all.filter((l) => !info || (info.stages as readonly string[]).includes(l.funnelStage))
   const inCampaign = inStep.filter((l) => !campaignId || l.campaignId === campaignId)
   const needle = search.trim().toLowerCase()
-  const rows = inCampaign.filter((l) => QUICK[quick].test(l) && (!needle || `${l.businessName} ${l.website} ${l.email} ${l.leadType}`.toLowerCase().includes(needle)))
+  const sorting = !step || step === 'leads'
+  const wrong = sorting ? inCampaign.filter(wrongType) : []
+  const pool = quick === 'wrong' ? wrong : sorting ? inCampaign.filter((l) => !wrongType(l)) : inCampaign
+  const rows = pool.filter((l) => (quick === 'wrong' || QUICK[quick].test(l)) && (!leadType || l.leadType === leadType) && (!needle || `${l.businessName} ${l.website} ${l.email} ${l.leadType}`.toLowerCase().includes(needle)))
   const pages = Math.max(1, Math.ceil(rows.length / PAGE))
   const current = Math.min(page, pages - 1)
   const visible = rows.slice(current * PAGE, current * PAGE + PAGE)
@@ -197,6 +210,7 @@ export function Leads({ step }: { step?: StepKey }) {
         <div className="flex flex-wrap gap-2">
           {(!step || step === 'leads') && (
             <>
+              <button className="bg-brand-500 text-white rounded-lg px-3 py-1.5 text-sm font-medium" onClick={() => setAdding(true)}>+ Add / upload leads</button>
               <button className={button} disabled={score.isPending || !scope.length} onClick={() => score.mutate(scope)}>Score leads with AI</button>
               <button className={button} disabled={socials.isPending || !scope.length} onClick={() => socials.mutate(scope)}>Find Instagram / Facebook</button>
             </>
@@ -213,9 +227,18 @@ export function Leads({ step }: { step?: StepKey }) {
         <input className={`${input} w-64`} placeholder="Search name, website, email, type" value={search} onChange={(e) => pick(() => setSearch(e.target.value))} />
         {Object.entries(QUICK).filter(([, f]) => !f.steps || (step && f.steps.includes(step))).map(([key, f]) => (
           <button key={key} onClick={() => pick(() => setQuick(key))} className={`px-3 py-1 rounded-full text-xs font-medium ${quick === key ? 'bg-brand-500 text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}`}>
-            {f.label} ({inCampaign.filter(f.test).length})
+            {f.label} ({(sorting ? inCampaign.filter((l) => !wrongType(l)) : inCampaign).filter(f.test).length})
           </button>
         ))}
+        {wrong.length > 0 && (
+          <button onClick={() => pick(() => setQuick('wrong'))} className={`px-3 py-1 rounded-full text-xs font-medium ${quick === 'wrong' ? 'bg-brand-500 text-white' : 'bg-red-50 text-red-600'}`}>
+            Wrong type, hidden ({wrong.length})
+          </button>
+        )}
+        <select className={input} aria-label="Lead type" value={leadType} onChange={(e) => pick(() => setLeadType(e.target.value))}>
+          <option value="">All lead types</option>
+          {[...new Set(inCampaign.map((l) => l.leadType).filter(Boolean) as string[])].sort().map((t) => <option key={t} value={t}>{t.replace(/_/g, ' ')}</option>)}
+        </select>
       </div>
 
       <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -250,7 +273,7 @@ export function Leads({ step }: { step?: StepKey }) {
                 <td className="px-2 py-3 text-gray-400">{current * PAGE + i + 1}</td>
                 <td className="px-3 py-3 max-w-xs">
                   <button onClick={() => setOpenId(l.id)} className="font-medium text-gray-900 hover:text-brand-500 text-left">{l.businessName}</button>
-                  <div className="text-xs text-gray-400">{l.website?.replace(/^https?:\/\//, '')}{l.leadType ? ` · ${l.leadType.replace('_', ' ')}` : ''}</div>
+                  <div className="text-xs text-gray-400">{l.website?.replace(/^https?:\/\//, '')}{l.leadType ? ` · ${l.leadType.replace(/_/g, ' ')}` : ''}</div>
                 </td>
                 <td className="px-3 py-3"><Score value={l.fitScore} /></td>
                 <td className="px-3 py-3">
@@ -282,6 +305,7 @@ export function Leads({ step }: { step?: StepKey }) {
         </div>
       )}
 
+      {adding && <AddLeads campaigns={campaigns} initial={campaignId} onClose={() => setAdding(false)} />}
       {open && <Detail key={open.id} lead={open} onClose={() => setOpenId(null)} onSaved={refresh} actions={actions} onAction={(name) => run(name, [open.id])} />}
     </div>
   )

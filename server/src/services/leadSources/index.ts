@@ -2,6 +2,7 @@ import { logger } from '../../lib/logger'
 import { LeadSource, RawLead } from './types'
 import { osmLeadSource } from './osm'
 import { searxngLeadSource } from './searxng'
+import { findCreators } from './creators'
 
 export { RawLead, LeadSource } from './types'
 
@@ -11,8 +12,19 @@ const SOURCES: LeadSource[] = [searxngLeadSource, osmLeadSource]
 export async function findLeads(
   query: string,
   location: string,
-  limit: number
+  limit: number,
+  type = 'direct_outreach'
 ): Promise<RawLead[]> {
+  if (type === 'influencer') return findCreators(query, limit)
+  // Affiliates are both channels and review sites
+  if (type === 'affiliate') {
+    const creators = await findCreators(query, Math.ceil(limit / 2))
+    return [...creators, ...(await findWebsites(query, location, limit - creators.length))]
+  }
+  return findWebsites(query, location, limit)
+}
+
+async function findWebsites(query: string, location: string, limit: number): Promise<RawLead[]> {
   const place = /^global$/i.test(location.trim()) ? '' : location.trim()
 
   const sources = SOURCES.filter((s) => s.isConfigured())

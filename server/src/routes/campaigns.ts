@@ -7,6 +7,20 @@ import { CampaignStatus, EmailStatus, FunnelStage, GenerationMode } from '@prism
 import axios from 'axios'
 import * as cheerio from 'cheerio'
 import { geminiService } from '../services/gemini'
+import { CAMPAIGN_TYPES, OFF_TARGET, campaignType as typeFor, typeOf } from '../services/campaignTypes'
+
+const UpdateCampaignSchema = z.object({
+  status: z.nativeEnum(CampaignStatus).optional(),
+  name: z.string().trim().min(1).optional(),
+  offerPrompt: z.string().trim().min(10).optional(),
+  campaignType: z.enum(['direct_outreach', 'influencer', 'affiliate', 'ecommerce']).optional(),
+})
+
+const EmptyCampaignSchema = z.object({
+  name: z.string().trim().min(1),
+  campaignType: z.enum(['direct_outreach', 'influencer', 'affiliate', 'ecommerce']),
+  offerPrompt: z.string().trim().min(10),
+})
 
 const CreateCampaignSchema = z.object({
   name: z.string().min(1),
@@ -98,6 +112,13 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
   })
 
   app.post<{ Params: { id: string } }>('/api/campaigns/:id/score-leads', async (req) => {
+    const campaign = await prisma.campaign.findUnique({ where: { id: req.params.id } })
+    if (campaign) {
+      await prisma.lead.updateMany({
+        where: { campaignId: campaign.id, leadType: { notIn: [...typeOf(campaign).leadTypes, ...OFF_TARGET] }, fitScore: { not: null } },
+        data: { fitScore: null },
+      })
+    }
     const queued = await prisma.lead.count({
       where: { campaignId: req.params.id, fitScore: null, scrapedContext: { not: null } },
     })
@@ -139,9 +160,10 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
 
   // AI Blueprint: Generate campaign from site URL
   app.post('/api/campaigns/from-site', async (req, reply) => {
-    const { url, campaignType, selectedSegments, siteText: cachedSiteText, analysis, location, tone } = req.body as {
+    const { url, campaignType, selectedSegments, siteText: cachedSiteText, analysis, location, tone, offer } = req.body as {
       url: string; campaignType?: string; selectedSegments?: import('../services/gemini').AudienceSegment[]
       siteText?: string; analysis?: import('../services/gemini').SiteAnalysis; location?: string; tone?: string
+      offer?: string
     }
     if (!url) return reply.code(400).send({ error: 'URL required' })
 
@@ -181,12 +203,15 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
       }
     }
 
+    if (offer?.trim()) blueprint = { ...blueprint, offer_summary: offer.trim() }
+
     const campaign = await prisma.campaign.create({
       data: {
         name: blueprint.campaign_name,
         niche: blueprint.icp,
         location: location?.trim() || 'Global',
         offerPrompt: blueprint.offer_summary,
+        campaignType: typeFor(campaignType).key,
         status: CampaignStatus.DRAFT_BLUEPRINT,
         generationMode: GenerationMode.AI_SITE,
         sourceUrl: url,
@@ -226,15 +251,28 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
   })
 
   // Update campaign (pause/resume)
-  app.patch<{ Params: { id: string } }>('/api/campaigns/:id', async (req, reply) => {
-    const { id } = req.params
-    const { status } = req.body as { status?: CampaignStatus }
+  app.patch<{ Params: { id: string } }>('/api/campaigns/:id', async (req) => {
+    const data = UpdateCampaignSchema.parse(req.body)
+    return prisma.campaign.update({ where: { id: req.params.id }, data })
+  })
 
-    const campaign = await prisma.campaign.update({
-      where: { id },
-      data: { status },
+  app.get('/api/campaign-types', async () => Object.values(CAMPAIGN_TYPES))
+
+  // A campaign to hold the user's own leads: nothing is searched for
+  app.post('/api/campaigns/empty', async (req, reply) => {
+    const body = EmptyCampaignSchema.parse(req.body)
+    const type = typeFor(body.campaignType)
+    const campaign = await prisma.campaign.create({
+      data: {
+        name: body.name,
+        niche: type.label,
+        location: 'Global',
+        offerPrompt: body.offerPrompt,
+        campaignType: type.key,
+        status: CampaignStatus.REVIEW_LEADS,
+      },
     })
-    return campaign
+    return reply.code(201).send(campaign)
   })
 
   app.delete<{ Params: { id: string } }>('/api/campaigns/:id', async (req, reply) => {

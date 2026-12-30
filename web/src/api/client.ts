@@ -42,7 +42,7 @@ export const suggestAudiences = (analysis: unknown, campaignType: string) =>
   api.post('/campaigns/suggest-audiences', { analysis, campaignType }).then((r) => r.data)
 export const createFromSite = (payload: {
   url: string; campaignType?: string; selectedSegments?: unknown[]
-  siteText?: string; analysis?: unknown; location?: string; tone?: string
+  siteText?: string; analysis?: unknown; location?: string; tone?: string; offer?: string
 }) => api.post('/campaigns/from-site', payload).then((r) => r.data)
 export const approveBlueprint = (id: string, data: unknown) =>
   api.post(`/campaigns/${id}/approve-blueprint`, data).then((r) => r.data)
@@ -56,6 +56,9 @@ export const getCampaignLeads = (id: string, sample?: number) =>
   api.get(`/campaigns/${id}/leads`, { params: sample ? { sample } : {} }).then((r) => r.data)
 
 // Leads
+export const getCampaignTypes = () => api.get('/campaign-types').then((r) => r.data)
+export const createEmptyCampaign = (data: unknown) => api.post('/campaigns/empty', data).then((r) => r.data)
+export const importLeads = (campaignId: string, leads: unknown[]) => api.post('/leads/import', { campaignId, leads }).then((r) => r.data)
 export const getAllLeads = () => api.get('/leads').then((r) => r.data)
 export const bulkLeads = (ids: string[], action: string) => api.post('/leads/bulk', { ids, action }).then((r) => r.data)
 export const scoreLeads = (campaignId: string) => api.post(`/campaigns/${campaignId}/score-leads`).then((r) => r.data)
