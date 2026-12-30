@@ -326,7 +326,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
 
   app.delete<{ Params: { id: string } }>('/api/campaigns/:id', async (req, reply) => {
     const { id } = req.params
-    await prisma.lead.deleteMany({ where: { campaignId: id } })
+    // Leads and their sequences, replies and conversions cascade
     await prisma.campaign.delete({ where: { id } })
     return reply.send({ success: true })
   })

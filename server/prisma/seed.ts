@@ -5,11 +5,12 @@ import bcrypt from 'bcryptjs'
 const prisma = new PrismaClient()
 
 async function main() {
-  console.log('Seeding database...')
+  const adminEmail = process.env.ADMIN_EMAIL
+  const adminPass = process.env.ADMIN_PASSWORD
+  if (!adminEmail || !adminPass) {
+    throw new Error('Set ADMIN_EMAIL and ADMIN_PASSWORD — this seed will not invent credentials')
+  }
 
-  // Admin user (email from ADMIN_EMAIL env, password from ADMIN_PASSWORD env)
-  const adminEmail = process.env.ADMIN_EMAIL ?? 'admin@leadflow.app'
-  const adminPass = process.env.ADMIN_PASSWORD ?? 'ChangeMe2026!'
   const passwordHash = await bcrypt.hash(adminPass, 12)
   await prisma.user.upsert({
     where: { email: adminEmail },
@@ -17,6 +18,14 @@ async function main() {
     create: { email: adminEmail, passwordHash, role: 'SUPER_ADMIN' },
   })
   console.log(`Admin user: ${adminEmail}`)
+
+  // The demo set contains a fake inbox and fake leads. On a real install the
+  // inbox would win selectHealthyInbox() and every send would fail against a
+  // domain that does not exist, and the leads would bounce.
+  if (process.env.SEED_DEMO !== 'true') {
+    console.log('Seed complete (admin only). Pass SEED_DEMO=true for demo data.')
+    return
+  }
 
   // Demo campaign
   const campaign = await prisma.campaign.upsert({
@@ -65,6 +74,8 @@ async function main() {
     { businessName: 'Pizza Roma', website: 'https://pizzaroma.nyc', email: 'orders@pizzaroma.nyc', emailStatus: EmailStatus.VALID, funnelStage: FunnelStage.REPLIED, scrapedContext: 'Authentic Neapolitan pizza. Delivery and dine-in. Family recipes from Naples.' },
   ]
 
+  // Wipe first: create() in a loop duplicates every lead on a re-run
+  await prisma.lead.deleteMany({ where: { campaignId: campaign.id } })
   for (const lead of leadsData) {
     await prisma.lead.create({
       data: {

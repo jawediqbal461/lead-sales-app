@@ -24,6 +24,13 @@ export function initTelegramBot(): void {
     const chatId = query.message?.chat.id
     if (!chatId) return
 
+    // These buttons send mail and change review state — only the configured chat may press them
+    if (!config.telegramChatId || String(chatId) !== String(config.telegramChatId)) {
+      logger.warn({ chatId }, 'Telegram callback from an unauthorized chat — ignored')
+      await bot!.answerCallbackQuery(query.id, { text: 'Not authorized' })
+      return
+    }
+
     try {
       if (data.startsWith('approve_reply_')) {
         const replyId = data.replace('approve_reply_', '')
@@ -54,8 +61,14 @@ async function handleApproveReply(replyId: string, chatId: number): Promise<void
     include: { lead: true },
   })
 
-  if (!reply || !reply.aiDraftReply) {
+  if (!reply || !reply.aiDraftReply?.trim()) {
     await bot!.sendMessage(chatId, '❌ Reply not found or no draft available')
+    return
+  }
+
+  // The button stays tappable after it is used
+  if (reply.reviewStatus !== ReviewStatus.PENDING_HUMAN) {
+    await bot!.sendMessage(chatId, `Already handled (${reply.reviewStatus})`)
     return
   }
 

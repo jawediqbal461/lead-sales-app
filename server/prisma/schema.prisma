@@ -83,7 +83,7 @@ model Lead {
   scrapedContext String?     @map("scraped_context")
   funnelStage    FunnelStage @default(NEW) @map("funnel_stage")
   createdAt      DateTime    @default(now()) @map("created_at")
-  campaign       Campaign    @relation(fields: [campaignId], references: [id])
+  campaign       Campaign    @relation(fields: [campaignId], references: [id], onDelete: Cascade)
   sequences      EmailSequence[]
   replies        ReplyInbox[]
   conversions    Conversion[]
@@ -121,7 +121,7 @@ model EmailSequence {
   scheduledAt DateTime?      @map("scheduled_at")
   sentAt      DateTime?      @map("sent_at")
   messageId   String?        @map("message_id")
-  lead        Lead           @relation(fields: [leadId], references: [id])
+  lead        Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
 
   @@map("email_sequences")
 }
@@ -145,7 +145,7 @@ model ReplyInbox {
   reviewStatus      ReviewStatus @default(PENDING_HUMAN) @map("review_status")
   telegramMessageId String?      @map("telegram_message_id")
   createdAt         DateTime     @default(now()) @map("created_at")
-  lead              Lead         @relation(fields: [leadId], references: [id])
+  lead              Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
 
   @@map("reply_inbox")
 }
@@ -175,7 +175,7 @@ model Conversion {
   status      ConversionStatus @default(BOOKED)
   externalRef String?          @map("external_ref")
   createdAt   DateTime         @default(now()) @map("created_at")
-  lead        Lead             @relation(fields: [leadId], references: [id])
+  lead        Lead             @relation(fields: [leadId], references: [id], onDelete: Cascade)
 
   @@map("conversions")
 }

@@ -1,6 +1,12 @@
 import { FastifyInstance } from 'fastify'
+import { z } from 'zod'
 import { prisma } from '../lib/prisma'
 import { FunnelStage } from '@prisma/client'
+
+const UpdateLeadSchema = z.object({
+  funnelStage: z.nativeEnum(FunnelStage).optional(),
+  email: z.string().email().optional(),
+})
 
 export async function leadRoutes(app: FastifyInstance): Promise<void> {
   app.get<{ Querystring: { campaignId?: string; stage?: string } }>('/api/leads', async (req) => {
@@ -27,7 +33,7 @@ export async function leadRoutes(app: FastifyInstance): Promise<void> {
 
   app.patch<{ Params: { id: string } }>('/api/leads/:id', async (req, reply) => {
     const { id } = req.params
-    const data = req.body as Partial<{ funnelStage: FunnelStage; email: string }>
+    const data = UpdateLeadSchema.parse(req.body)
     return prisma.lead.update({ where: { id }, data })
   })
 

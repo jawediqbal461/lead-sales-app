@@ -16,6 +16,32 @@ type BBox = [south: string, north: string, west: string, east: string]
 
 const bboxCache = new Map<string, BBox | null>()
 
+// Words that describe how someone searches, not what a business is called
+const STOPWORDS = new Set([
+  'near', 'me', 'in', 'the', 'best', 'top', 'local', 'and', 'for', 'of', 'my', 'your',
+  'around', 'good', 'affordable', 'cheap', 'service', 'services', 'company', 'companies',
+  'business', 'businesses', 'find', 'list', 'with',
+])
+
+/**
+ * Overpass matches the pattern against a single tag value, so a whole phrase
+ * like "dentists near me" matches nothing. Turn it into an alternation of the
+ * meaningful words instead.
+ */
+function toTagPattern(query: string, location: string): string {
+  const locWords = new Set(location.toLowerCase().split(/[\s,]+/).filter(Boolean))
+
+  const words = query
+    .toLowerCase()
+    .split(/\s+/)
+    .map((w) => w.replace(/[^\p{L}\p{N}]/gu, ''))
+    .filter((w) => w.length > 2 && !STOPWORDS.has(w) && !locWords.has(w))
+    // crude singular: "clinics" -> "clinic", so the plural query still matches
+    .map((w) => (w.length > 4 && w.endsWith('s') ? w.slice(0, -1) : w))
+
+  return [...new Set(words)].join('|')
+}
+
 async function geocode(location: string): Promise<BBox | null> {
   const key = location.toLowerCase().trim()
   const cached = bboxCache.get(key)
@@ -63,7 +89,7 @@ export class OsmLeadSource implements LeadSource {
   }
 
   async search(query: string, location: string, limit: number): Promise<RawLead[]> {
-    const keyword = sanitizeKeyword(query)
+    const keyword = toTagPattern(sanitizeKeyword(query), location)
     if (!keyword) return []
 
     const box = await geocode(location)
