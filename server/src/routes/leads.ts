@@ -2,12 +2,18 @@ import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma'
 import { geminiService } from '../services/gemini'
-import { FunnelStage } from '@prisma/client'
+import { FunnelStage, EmailStatus } from '@prisma/client'
+import { aiCopyQueue } from '../workers/queues'
 
 const UpdateLeadSchema = z.object({
   funnelStage: z.nativeEnum(FunnelStage).optional(),
   email: z.string().email().optional(),
   dmSentAt: z.coerce.date().nullable().optional(),
+})
+
+const BulkSchema = z.object({
+  ids: z.array(z.string()).min(1).max(2000),
+  action: z.enum(['approve', 'delete']),
 })
 
 export async function leadRoutes(app: FastifyInstance): Promise<void> {
@@ -18,10 +24,48 @@ export async function leadRoutes(app: FastifyInstance): Promise<void> {
         campaignId: campaignId ?? undefined,
         funnelStage: stage ? (stage as FunnelStage) : undefined,
       },
-      include: { sequences: true },
-      orderBy: { createdAt: 'desc' },
-      take: 200,
+      include: { sequences: { orderBy: { stepNumber: 'asc' } }, campaign: { select: { name: true } } },
+      orderBy: [{ fitScore: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
+      take: 2000,
     })
+  })
+
+  app.post('/api/leads/bulk', async (req) => {
+    const { ids, action } = BulkSchema.parse(req.body)
+    if (action === 'delete') {
+      const { count } = await prisma.lead.deleteMany({ where: { id: { in: ids } } })
+      return { done: count, skipped: ids.length - count }
+    }
+
+    // Only leads with a usable address that have not entered the send pipeline
+    const where = {
+      id: { in: ids },
+      funnelStage: { in: [FunnelStage.NEW, FunnelStage.VERIFIED] },
+      emailStatus: { in: [EmailStatus.VALID, EmailStatus.RISKY] },
+    }
+    const campaigns = await prisma.lead.findMany({ where, select: { campaignId: true }, distinct: ['campaignId'] })
+    const { count } = await prisma.lead.updateMany({ where, data: { funnelStage: FunnelStage.LEAD_APPROVED } })
+    for (const { campaignId } of campaigns) await aiCopyQueue.add('ai-copy', { campaignId })
+    return { done: count, skipped: ids.length - count }
+  })
+
+  app.get('/api/stats', async () => {
+    const count = (where: object) => prisma.lead.count({ where })
+    const after = (...stages: FunnelStage[]) => ({ funnelStage: { in: stages } })
+    const { CONTACTED, REPLIED, BOOKED, CONVERTED, LEAD_APPROVED, COPY_APPROVED, QUEUED } = FunnelStage
+    const [total, withEmail, goodFit, approved, contacted, replied, positive, booked, converted, inboxes] = await Promise.all([
+      count({}),
+      count({ emailStatus: { in: [EmailStatus.VALID, EmailStatus.RISKY] } }),
+      count({ fitScore: { gte: 60 } }),
+      count(after(LEAD_APPROVED, COPY_APPROVED, QUEUED, CONTACTED, REPLIED, BOOKED, CONVERTED)),
+      count(after(CONTACTED, REPLIED, BOOKED, CONVERTED)),
+      count(after(REPLIED, BOOKED, CONVERTED)),
+      count({ replies: { some: { aiIntent: { in: ['INTERESTED', 'PRICE_QUERY'] } } } }),
+      count(after(BOOKED, CONVERTED)),
+      count(after(CONVERTED)),
+      prisma.inbox.count({ where: { isWarmupDone: true } }),
+    ])
+    return { total, withEmail, goodFit, approved, contacted, replied, positive, booked, converted, inboxes }
   })
 
   app.get<{ Params: { id: string } }>('/api/leads/:id', async (req, reply) => {

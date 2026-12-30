@@ -6,7 +6,7 @@ import { clearToken } from '../../api/client'
 const navItems = [
   { to: '/', icon: LayoutDashboard, label: 'Dashboard' },
   { to: '/campaigns', icon: Megaphone, label: 'Campaigns' },
-  { to: '/leads', icon: Users, label: 'Lead Audit' },
+  { to: '/leads', icon: Users, label: 'Leads' },
   { to: '/copy', icon: FileText, label: 'Copy Preview' },
   { to: '/replies', icon: MessageSquare, label: 'Reply Queue' },
   { to: '/inboxes', icon: Mail, label: 'Inbox Health' },

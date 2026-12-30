@@ -4,7 +4,7 @@ import { prisma } from '../lib/prisma'
 import { logger } from '../lib/logger'
 import { scraperService } from '../services/scraper'
 import { extractSocials, SocialProfiles } from '../services/social'
-import { verifyQueue } from './queues'
+import { verifyQueue, queueQualify } from './queues'
 
 export interface EnrichJobData {
   leadId: string
@@ -47,6 +47,8 @@ export function startEnrichWorker(): Worker {
           facebookUrl: socials.facebook ?? lead.facebookUrl,
         },
       })
+
+      await queueQualify(lead.campaignId)
 
       // Only verify addresses that have not been checked yet
       if (email && lead.emailStatus === 'PENDING') {

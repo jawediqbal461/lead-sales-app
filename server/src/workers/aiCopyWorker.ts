@@ -70,8 +70,10 @@ export function startAiCopyWorker(): Worker {
           processed++
           await job.updateProgress(Math.round((processed / leads.length) * 100))
         } catch (err) {
-          logger.error({ leadId: lead.id, err }, 'Failed to generate sequence for lead')
+          logger.error({ leadId: lead.id, err: (err as Error).message }, 'Failed to generate sequence for lead')
         }
+        // Stay under the free-tier request limits
+        await new Promise((r) => setTimeout(r, 6000))
       }
 
       await prisma.campaign.update({
@@ -80,6 +82,8 @@ export function startAiCopyWorker(): Worker {
       })
 
       logger.info({ campaignId, processed }, 'AI copy job complete')
+      // Retry later: finished leads have moved on, so only the failed ones are picked up again
+      if (processed < leads.length) throw new Error(`${leads.length - processed} leads still need email copy`)
     },
     { connection: redis, concurrency: 1 }
   )

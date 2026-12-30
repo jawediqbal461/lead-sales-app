@@ -85,14 +85,14 @@ export function CopyPreview() {
         <div className="text-center text-gray-400 p-8">Loading sequences...</div>
       ) : (
         <div className="space-y-3">
-          {leadsWithCopy.slice(0, 10).map((lead: Lead) => (
+          {leadsWithCopy.map((lead: Lead, index: number) => (
             <div key={lead.id} className="bg-white rounded-lg border border-gray-200">
               <button
                 className="w-full px-5 py-4 flex items-center justify-between hover:bg-gray-50"
                 onClick={() => setExpandedLeadId(expandedLeadId === lead.id ? null : lead.id)}
               >
                 <div className="text-left">
-                  <div className="font-medium text-gray-900">{lead.businessName}</div>
+                  <div className="font-medium text-gray-900">{index + 1}. {lead.businessName}</div>
                   <div className="text-xs text-gray-400">{lead.email}</div>
                 </div>
                 <div className="flex items-center gap-2">

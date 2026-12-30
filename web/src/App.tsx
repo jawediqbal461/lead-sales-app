@@ -3,7 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { Sidebar } from './components/layout/Sidebar'
 import { Dashboard } from './pages/Dashboard'
 import { CampaignWizard } from './pages/CampaignWizard'
-import { LeadAudit } from './pages/LeadAudit'
+import { Leads } from './pages/Leads'
 import { CopyPreview } from './pages/CopyPreview'
 import { ReplyQueue } from './pages/ReplyQueue'
 import { InboxHealth } from './pages/InboxHealth'
@@ -39,9 +39,9 @@ export default function App() {
                   <Route path="/" element={<Dashboard />} />
                   <Route path="/campaigns" element={<Dashboard />} />
                   <Route path="/campaigns/new" element={<CampaignWizard />} />
-                  <Route path="/campaigns/:id" element={<LeadAudit />} />
+                  <Route path="/campaigns/:id" element={<Leads />} />
                   <Route path="/campaigns/:id/copy" element={<CopyPreview />} />
-                  <Route path="/leads" element={<CampaignPicker title="Lead Audit" suffix="" />} />
+                  <Route path="/leads" element={<Leads />} />
                   <Route path="/copy" element={<CampaignPicker title="Copy Preview" suffix="/copy" />} />
                   <Route path="/replies" element={<ReplyQueue />} />
                   <Route path="/inboxes" element={<InboxHealth />} />

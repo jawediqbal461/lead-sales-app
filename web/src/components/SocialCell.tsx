@@ -32,7 +32,7 @@ export function SocialCell({ lead }: { lead: SocialLead }) {
   })
   const markSent = useMutation({
     mutationFn: (dmSentAt: string | null) => updateLead(lead.id, { dmSentAt }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['campaign-leads'] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['leads'] }),
   })
 
   if (!lead.instagramUrl && !lead.facebookUrl) return <span className="text-xs text-gray-300">—</span>

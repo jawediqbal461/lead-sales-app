@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { promises as dns } from 'dns'
 import { config } from '../config'
 import { logger } from '../lib/logger'
 import { EmailStatus } from '@prisma/client'
@@ -9,7 +10,7 @@ export class VerifierService {
 
     if (!config.millionVerifierApiKey) {
       logger.warn('MILLION_VERIFIER_API_KEY not set — using heuristic verification')
-      return this.heuristicVerify(email)
+      return this.checkLocally(email)
     }
 
     try {
@@ -43,6 +44,19 @@ export class VerifierService {
       await new Promise((r) => setTimeout(r, 500)) // rate limiting
     }
     return results
+  }
+
+  /** Free check: a domain with no mail server cannot receive anything. */
+  private async checkLocally(email: string): Promise<EmailStatus> {
+    const domain = email.split('@')[1]?.toLowerCase() ?? ''
+    if (/\.(example|test|invalid|local)$|^example\./.test(domain)) return EmailStatus.INVALID
+    try {
+      if ((await dns.resolveMx(domain)).length === 0) return EmailStatus.INVALID
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code
+      if (code === 'ENOTFOUND' || code === 'ENODATA') return EmailStatus.INVALID
+    }
+    return this.heuristicVerify(email)
   }
 
   private heuristicVerify(email: string): EmailStatus {

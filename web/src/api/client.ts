@@ -59,6 +59,10 @@ export const approveLeads = (id: string, data: unknown) =>
 export const launchCampaign = (id: string) => api.post(`/campaigns/${id}/launch`).then((r) => r.data)
 
 // Leads
+export const getAllLeads = () => api.get('/leads').then((r) => r.data)
+export const bulkLeads = (ids: string[], action: 'approve' | 'delete') => api.post('/leads/bulk', { ids, action }).then((r) => r.data)
+export const scoreLeads = (campaignId: string) => api.post(`/campaigns/${campaignId}/score-leads`).then((r) => r.data)
+export const getStats = () => api.get('/stats').then((r) => r.data)
 export const findSocials = (campaignId: string) => api.post(`/campaigns/${campaignId}/find-socials`).then((r) => r.data)
 export const draftDm = (leadId: string) => api.post(`/leads/${leadId}/dm-draft`).then((r) => r.data)
 export const getLead = (id: string) => api.get(`/leads/${id}`).then((r) => r.data)

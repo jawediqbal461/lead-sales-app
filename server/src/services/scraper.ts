@@ -7,7 +7,7 @@ const EMAIL_REGEX = /[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}/g
 const IGNORE_DOMAINS = ['example.com', 'sentry.io', 'w3.org', 'schema.org', 'google.com']
 
 // Form placeholders and sample text that look like addresses
-const PLACEHOLDER = /^(you|your|yourname|name|firstname|john\.?doe|jane\.?doe|user|username|email)@|@(example\.|company\.com|domain\.com|yourdomain|yoursite|yourcompany|email\.com|website\.com|test\.com|mail\.com$)/i
+const PLACEHOLDER = /^(you|your|yourname|name|firstname|john\.?doe|jane\.?doe|user|username|email)@|@(example\.|company\.com|domain\.com|yourdomain|yoursite|yourcompany|email\.com|website\.com|test\.com|mail\.com$)|\.(example|test|invalid|local)$/i
 
 export interface ScrapedData {
   context: string

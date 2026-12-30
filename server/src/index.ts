@@ -15,6 +15,7 @@ import { startVerifyWorker } from './workers/verifyWorker'
 import { startAiCopyWorker } from './workers/aiCopyWorker'
 import { startSendWorker } from './workers/sendWorker'
 import { startImapWorker, scheduleImapPolling } from './workers/imapWorker'
+import { startQualifyWorker } from './workers/qualifyWorker'
 import { initTelegramBot } from './telegram/bot'
 import { authenticate } from './lib/auth'
 
@@ -58,6 +59,7 @@ async function start(): Promise<void> {
 
   // Start BullMQ workers
   startScrapeWorker()
+  startQualifyWorker()
   startEnrichWorker()
   startVerifyWorker()
   startAiCopyWorker()

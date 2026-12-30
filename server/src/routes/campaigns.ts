@@ -2,7 +2,7 @@ import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma'
 import { logger } from '../lib/logger'
-import { scrapeQueue, aiCopyQueue, sendQueue, enrichQueue } from '../workers/queues'
+import { scrapeQueue, aiCopyQueue, sendQueue, enrichQueue, queueQualify } from '../workers/queues'
 import { CampaignStatus, EmailStatus, FunnelStage, SequenceStatus, GenerationMode } from '@prisma/client'
 import { config } from '../config'
 import axios from 'axios'
@@ -103,6 +103,14 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
     return { queued: leads.length }
   })
 
+  app.post<{ Params: { id: string } }>('/api/campaigns/:id/score-leads', async (req) => {
+    const queued = await prisma.lead.count({
+      where: { campaignId: req.params.id, fitScore: null, scrapedContext: { not: null } },
+    })
+    if (queued) await queueQualify(req.params.id, 0)
+    return { queued }
+  })
+
   // Gate #1: Approve leads and trigger AI copy generation
   app.post<{ Params: { id: string } }>('/api/campaigns/:id/approve-leads', async (req, reply) => {
     const { id } = req.params
@@ -136,7 +144,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
     }
 
     // Queue AI copy generation
-    await aiCopyQueue.add('ai-copy', { campaignId: id }, { attempts: 3 })
+    await aiCopyQueue.add('ai-copy', { campaignId: id })
 
     logger.info({ campaignId: id }, 'Gate #1 passed — AI copy queued')
     return { success: true, message: 'Leads approved. AI sequences are being generated.' }

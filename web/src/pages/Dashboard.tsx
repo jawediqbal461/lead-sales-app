@@ -1,8 +1,8 @@
 import React, { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Users, Mail, MessageSquare, TrendingUp, DollarSign, CheckCircle, Target } from 'lucide-react'
+import { Users, Mail, MessageSquare, TrendingUp, CheckCircle, Target } from 'lucide-react'
 import { StatsCard } from '../components/ui/StatsCard'
-import { getCampaigns, api } from '../api/client'
+import { getCampaigns, getStats, api } from '../api/client'
 import { Link } from 'react-router-dom'
 
 interface Campaign {
@@ -25,8 +25,8 @@ const statusColors: Record<string, string> = {
 }
 
 const funnelStages = [
-  { label: 'Scraped', key: 'total', color: 'bg-gray-200' },
-  { label: 'Verified', key: 'verified', color: 'bg-blue-300' },
+  { label: 'Found', key: 'total', color: 'bg-gray-300' },
+  { label: 'Usable email', key: 'withEmail', color: 'bg-blue-300' },
   { label: 'Approved', key: 'approved', color: 'bg-indigo-300' },
   { label: 'Contacted', key: 'contacted', color: 'bg-yellow-300' },
   { label: 'Replied', key: 'replied', color: 'bg-orange-300' },
@@ -53,7 +53,8 @@ export function Dashboard() {
     finally { setDeletingId(null) }
   }
 
-  const totalLeads = campaigns.reduce((s: number, c: Campaign) => s + (c._count?.leads ?? 0), 0)
+  const { data: stats } = useQuery<Record<string, number>>({ queryKey: ['stats'], queryFn: getStats, refetchInterval: 10000 })
+  const n = (key: string) => stats?.[key] ?? 0
 
   return (
     <div className="p-6 space-y-6">
@@ -70,33 +71,33 @@ export function Dashboard() {
         </Link>
       </div>
 
+      {stats && stats.inboxes === 0 && (
+        <div className="bg-yellow-50 border border-yellow-200 text-yellow-800 text-sm rounded-lg px-4 py-3">
+          No active sending inbox, so no email can go out. <Link to="/inboxes" className="underline font-medium">Add your SMTP inbox</Link>
+        </div>
+      )}
+
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-4">
-        <StatsCard title="Total Leads" value={totalLeads} icon={Users} />
-        <StatsCard title="Contacted" value="—" icon={Mail} iconColor="text-yellow-500" />
-        <StatsCard title="Replied" value="—" icon={MessageSquare} iconColor="text-orange-500" />
-        <StatsCard title="Positive Intent" value="—" icon={TrendingUp} iconColor="text-blue-500" />
-        <StatsCard title="Booked" value="—" icon={Target} iconColor="text-emerald-500" />
-        <StatsCard title="Converted" value="—" icon={CheckCircle} iconColor="text-green-500" />
-        <StatsCard title="Cost/Conv." value="—" icon={DollarSign} iconColor="text-purple-500" />
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+        <StatsCard title="Total Leads" value={n('total')} icon={Users} />
+        <StatsCard title="Good Fit" value={n('goodFit')} icon={Target} iconColor="text-emerald-500" />
+        <StatsCard title="Contacted" value={n('contacted')} icon={Mail} iconColor="text-yellow-500" />
+        <StatsCard title="Replied" value={n('replied')} icon={MessageSquare} iconColor="text-orange-500" />
+        <StatsCard title="Positive Intent" value={n('positive')} icon={TrendingUp} iconColor="text-blue-500" />
+        <StatsCard title="Converted" value={n('converted')} icon={CheckCircle} iconColor="text-green-500" />
       </div>
 
       {/* Funnel */}
       <div className="bg-white rounded-lg border border-gray-200 p-5">
         <h2 className="text-sm font-semibold text-gray-700 mb-4">Pipeline Funnel</h2>
-        <div className="flex items-end gap-2 h-32">
-          {funnelStages.map((stage, i) => {
-            const pct = Math.max(10, 100 - i * 12)
-            return (
-              <div key={stage.key} className="flex-1 flex flex-col items-center gap-1">
-                <div
-                  className={`w-full rounded-t ${stage.color}`}
-                  style={{ height: `${pct}%` }}
-                />
-                <span className="text-xs text-gray-500 text-center leading-tight">{stage.label}</span>
-              </div>
-            )
-          })}
+        <div className="flex items-end gap-2 h-40">
+          {funnelStages.map((stage) => (
+            <div key={stage.key} className="flex-1 h-full flex flex-col justify-end items-center gap-1">
+              <span className="text-xs font-semibold text-gray-700">{n(stage.key)}</span>
+              <div className={`w-full rounded-t ${stage.color}`} style={{ height: `${Math.round((n(stage.key) / Math.max(1, n('total'))) * 70)}%`, minHeight: 2 }} />
+              <span className="text-xs text-gray-500 text-center leading-tight">{stage.label}</span>
+            </div>
+          ))}
         </div>
       </div>
 
