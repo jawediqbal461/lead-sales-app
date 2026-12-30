@@ -21,6 +21,8 @@ export async function findLeads(
   limit: number,
   campaignType?: string
 ): Promise<RawLead[]> {
+  const place = /^global$/i.test(location.trim()) ? '' : location.trim()
+
   const sources = orderFor(campaignType).filter((s) => s.isConfigured())
 
   if (sources.length === 0) {
@@ -28,7 +30,7 @@ export async function findLeads(
   }
 
   for (const source of sources) {
-    const leads = await source.search(query, location, limit)
+    const leads = await source.search(query, place, limit)
     if (leads.length > 0) return leads
     logger.info({ source: source.name, query }, 'Source returned nothing — trying next')
   }

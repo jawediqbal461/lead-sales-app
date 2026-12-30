@@ -4,8 +4,12 @@ import { config } from '../config'
 import { logger } from '../lib/logger'
 import { AiIntent } from '@prisma/client'
 
-async function groqJson<T>(systemPrompt: string, userPrompt: string): Promise<T | null> {
-  if (!config.groqApiKey) return null
+function parseJson<T>(text: string): T {
+  return JSON.parse(text.replace(/```json\n?|\n?```/g, '').trim()) as T
+}
+
+async function groqJson<T>(systemPrompt: string, userPrompt: string): Promise<T> {
+  if (!config.groqApiKey) throw new Error('GROQ_API_KEY not set')
   try {
     const res = await axios.post(
       'https://api.groq.com/openai/v1/chat/completions',
@@ -21,17 +25,15 @@ async function groqJson<T>(systemPrompt: string, userPrompt: string): Promise<T 
       },
       { headers: { Authorization: `Bearer ${config.groqApiKey}`, 'Content-Type': 'application/json' }, timeout: 30000 }
     )
-    const text = (res.data.choices[0].message.content ?? '') as string
-    if (!text.trim()) {
-      logger.error({ finishReason: res.data.choices[0].finish_reason }, 'Groq returned empty content')
-      return null
-    }
-    return JSON.parse(text.replace(/```json\n?|\n?```/g, '').trim()) as T
+    return parseJson<T>((res.data.choices[0].message.content ?? '') as string)
   } catch (err) {
-    const detail = axios.isAxiosError(err) ? err.response?.data?.error?.message ?? err.message : String(err)
-    logger.error({ detail }, 'Groq API call failed')
-    return null
+    throw new Error(axios.isAxiosError(err) ? err.response?.data?.error?.message ?? err.message : String(err))
   }
+}
+
+/** Surfaced to the user as-is, so a broken AI setup never looks like a real result. */
+export class AiUnavailableError extends Error {
+  readonly statusCode = 502
 }
 
 export interface SiteAnalysis {
@@ -63,15 +65,6 @@ export interface CampaignBlueprint {
   campaign_type?: string
 }
 
-const MOCK_BLUEPRINT: CampaignBlueprint = {
-  campaign_name: 'New AI Campaign',
-  icp: 'Small business owners looking to grow',
-  search_queries: ['small businesses near me', 'local business owners', 'startup founders', 'entrepreneurs', 'business growth services'],
-  offer_summary: 'We help businesses grow through automated outreach and lead generation.',
-  angle: 'Save time and generate more leads with AI-powered outreach',
-  cta_type: 'BOOK_CALL',
-}
-
 export interface EmailStep {
   subject: string
   body: string
@@ -88,48 +81,6 @@ export interface ReplyClassification {
   draftReply: string
 }
 
-const MOCK_SEQUENCE: EmailSequenceResult = {
-  step1: {
-    subject: 'Quick question about {{businessName}}',
-    body: `Hi {{firstName}},
-
-I came across {{businessName}} and was impressed by what you're doing.
-
-We help businesses like yours get more clients through targeted outreach — and we're currently offering a free 30-day trial.
-
-Would it be worth a quick 15-minute call this week to explore if we're a fit?
-
-Best,
-{{senderName}}`,
-  },
-  step2: {
-    subject: 'Re: Quick question about {{businessName}}',
-    body: `Hi {{firstName}},
-
-Just following up on my email from a few days ago — wanted to make sure it didn't get lost.
-
-We've helped similar businesses in your area increase their client base by 30%+ in the first month.
-
-Happy to share a few case studies if that would be helpful. Worth a quick chat?
-
-Best,
-{{senderName}}`,
-  },
-  step3: {
-    subject: 'Last note — {{businessName}}',
-    body: `Hi {{firstName}},
-
-I'll keep this brief — I don't want to keep cluttering your inbox.
-
-If growing your client base isn't a priority right now, totally understand. But if you'd ever like to revisit, feel free to book a call: {{bookingLink}}
-
-Wishing you continued success with {{businessName}}.
-
-Best,
-{{senderName}}`,
-  },
-}
-
 export class GeminiService {
   private client: GoogleGenerativeAI | null = null
 
@@ -141,26 +92,34 @@ export class GeminiService {
     return this.client
   }
 
-  private async geminiJson<T>(systemPrompt: string, userPrompt: string): Promise<T | null> {
-    if (!config.geminiApiKey) return null
-    try {
-      const model = this.getClient().getGenerativeModel({
-        model: 'gemini-2.5-flash',
-        generationConfig: { responseMimeType: 'application/json' },
-      })
-      const res = await model.generateContent(`${systemPrompt}\n\n${userPrompt}`)
-      const text = res.response.text()
-      return JSON.parse(text.replace(/```json\n?|\n?```/g, '').trim()) as T
-    } catch (err) {
-      logger.error({ err: err instanceof Error ? err.message : String(err) }, 'Gemini JSON call failed')
-      return null
-    }
+  private async geminiJson<T>(systemPrompt: string, userPrompt: string): Promise<T> {
+    const model = this.getClient().getGenerativeModel(
+      { model: config.geminiModel, generationConfig: { responseMimeType: 'application/json' } },
+      { timeout: 30000 }
+    )
+    const res = await model.generateContent(`${systemPrompt}\n\n${userPrompt}`)
+    return parseJson<T>(res.response.text())
   }
 
-  private async aiJson<T>(systemPrompt: string, userPrompt: string): Promise<T | null> {
-    const viaGemini = await this.geminiJson<T>(systemPrompt, userPrompt)
-    if (viaGemini) return viaGemini
-    return groqJson<T>(systemPrompt, userPrompt)
+  private async aiJson<T>(systemPrompt: string, userPrompt: string, isValid: (v: T) => unknown): Promise<T> {
+    const failures: string[] = []
+    const providers = [
+      ['Gemini', () => this.geminiJson<T>(systemPrompt, userPrompt)],
+      ['Groq', () => groqJson<T>(systemPrompt, userPrompt)],
+    ] as const
+
+    for (const [name, call] of providers) {
+      try {
+        const result = await call()
+        if (isValid(result)) return result
+        failures.push(`${name}: response was missing fields`)
+      } catch (err) {
+        failures.push(`${name}: ${(err as Error).message.slice(0, 200)}`)
+      }
+      logger.warn({ provider: name, reason: failures[failures.length - 1] }, 'AI call failed')
+    }
+
+    throw new AiUnavailableError(`AI is unavailable. ${failures.join(' | ')}`)
   }
 
   async generateSequence(leadContext: string, offerPrompt: string): Promise<EmailSequenceResult> {
@@ -189,12 +148,10 @@ Return JSON with exactly this shape:
 
     const result = await this.aiJson<EmailSequenceResult>(
       'You are an expert cold email copywriter. Return only valid JSON.',
-      prompt
+      prompt,
+      (r) => r?.step1?.body && r.step2?.body && r.step3?.body
     )
-    if (result?.step1?.body && result.step2?.body && result.step3?.body) return result
-
-    logger.error('No AI provider produced a sequence — refusing to send identical mock copy')
-    throw new Error('Could not generate email copy: no AI provider available')
+    return result
   }
 
   async generateCampaignBlueprint(siteText: string, url: string, campaignType?: string): Promise<CampaignBlueprint> {
@@ -241,11 +198,11 @@ Return JSON with EXACTLY these keys (no extra text, pure JSON):
   "cta_type": "one of: BOOK_CALL, FREE_TRIAL, DEMO, AUDIT, AFFILIATE_JOIN, COLLAB"
 }`
 
-    const result = await this.aiJson<CampaignBlueprint>('You are an expert outreach strategist. Return only valid JSON.', blueprintPrompt)
-    if (result) return result
-
-    logger.warn('No AI provider returned a blueprint — using mock')
-    return { ...MOCK_BLUEPRINT, campaign_name: `Campaign from ${url}` }
+    return this.aiJson<CampaignBlueprint>(
+      'You are an expert outreach strategist. Return only valid JSON.',
+      blueprintPrompt,
+      (r) => r?.campaign_name && Array.isArray(r.search_queries) && r.search_queries.length > 0
+    )
   }
 
   async analyzeSite(siteText: string, url: string): Promise<SiteAnalysis> {
@@ -264,15 +221,11 @@ Return JSON:
   "unique_value": "their main value proposition",
   "offer_one_liner": "one sentence offer for cold email"
 }`
-    const result = await this.aiJson<SiteAnalysis>('You are a business analyst. Return only valid JSON.', prompt)
-    return result ?? {
-      business_name: new URL(url).hostname.replace('www.', ''),
-      industry: 'Business Services',
-      what_they_sell: 'Products and services',
-      target_market: 'Businesses and consumers',
-      unique_value: 'Quality and reliability',
-      offer_one_liner: 'We help businesses grow.',
-    }
+    return this.aiJson<SiteAnalysis>(
+      'You are a business analyst. Return only valid JSON.',
+      prompt,
+      (r) => r?.business_name && r.what_they_sell
+    )
   }
 
   async suggestAudiences(analysis: SiteAnalysis, campaignType: string): Promise<AudienceSegment[]> {
@@ -307,11 +260,11 @@ Return JSON array of exactly 4 segments:
   }
 ]`
 
-    const result = await this.aiJson<AudienceSegment[]>('You are an outreach strategist. Return only valid JSON array.', prompt)
-    return result ?? [
-      { id: 'segment_1', name: 'Local Business Owners', description: 'Small business owners who need your service.', platform: 'Google Maps', search_queries: [`${analysis.industry} near me`, `${analysis.industry} owners`, `local ${analysis.industry}`], cta_type: 'BOOK_CALL' },
-      { id: 'segment_2', name: 'Growing Startups', description: 'Early-stage startups looking for growth solutions.', platform: 'LinkedIn', search_queries: ['startup founders', 'CEO small business', 'entrepreneurs'], cta_type: 'FREE_TRIAL' },
-    ]
+    return this.aiJson<AudienceSegment[]>(
+      'You are an outreach strategist. Return only valid JSON array.',
+      prompt,
+      (r) => Array.isArray(r) && r.length > 0 && r.every((seg) => Array.isArray(seg.search_queries))
+    )
   }
 
   async classifyAndDraftReply(incomingText: string, offerContext: string): Promise<ReplyClassification> {
@@ -335,15 +288,16 @@ Draft a helpful, natural reply under 100 words. For NOT_INTERESTED, write an uns
 
 Return JSON: { "intent": "one of the options above", "draftReply": "..." }`
 
-    const result = await this.aiJson<ReplyClassification>(
-      'You are a sales reply assistant. Return only valid JSON.',
-      prompt
-    )
-    if (result?.intent && result.draftReply) return result
-
-    // A human reviews every reply before it is sent, so a neutral placeholder is safe here
-    logger.error('No AI provider classified the reply — flagging for human review')
-    return { intent: AiIntent.OTHER, draftReply: '' }
+    try {
+      return await this.aiJson<ReplyClassification>(
+        'You are a sales reply assistant. Return only valid JSON.',
+        prompt,
+        (r) => r?.intent && r.draftReply
+      )
+    } catch (err) {
+      logger.error({ err: (err as Error).message }, 'Reply not classified — flagging for human review')
+      return { intent: AiIntent.OTHER, draftReply: '' }
+    }
   }
 }
 

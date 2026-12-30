@@ -89,6 +89,8 @@ export class OsmLeadSource implements LeadSource {
   }
 
   async search(query: string, location: string, limit: number): Promise<RawLead[]> {
+    if (!location) return [] // a map search needs a real place
+
     const keyword = toTagPattern(sanitizeKeyword(query), location)
     if (!keyword) return []
 

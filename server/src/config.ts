@@ -20,6 +20,7 @@ export const config = {
   encryptionKey: required('ENCRYPTION_KEY'),
 
   geminiApiKey: optional('GEMINI_API_KEY', ''),
+  geminiModel: optional('GEMINI_MODEL', 'gemini-3.5-flash-lite'),
   groqApiKey: optional('GROQ_API_KEY', ''),
   // Self-hosted SearXNG instance used for search-based lead discovery
   searxngUrl: optional('SEARXNG_URL', ''),

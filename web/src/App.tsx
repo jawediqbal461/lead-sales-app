@@ -8,6 +8,7 @@ import { CopyPreview } from './pages/CopyPreview'
 import { ReplyQueue } from './pages/ReplyQueue'
 import { InboxHealth } from './pages/InboxHealth'
 import { Login } from './pages/Login'
+import { CampaignPicker } from './pages/CampaignPicker'
 import { isAuthenticated } from './api/client'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -40,8 +41,8 @@ export default function App() {
                   <Route path="/campaigns/new" element={<CampaignWizard />} />
                   <Route path="/campaigns/:id" element={<LeadAudit />} />
                   <Route path="/campaigns/:id/copy" element={<CopyPreview />} />
-                  <Route path="/leads" element={<LeadAudit />} />
-                  <Route path="/copy" element={<CopyPreview />} />
+                  <Route path="/leads" element={<CampaignPicker title="Lead Audit" suffix="" />} />
+                  <Route path="/copy" element={<CampaignPicker title="Copy Preview" suffix="/copy" />} />
                   <Route path="/replies" element={<ReplyQueue />} />
                   <Route path="/inboxes" element={<InboxHealth />} />
                 </Routes>

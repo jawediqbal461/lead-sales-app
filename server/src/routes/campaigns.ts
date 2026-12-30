@@ -86,6 +86,8 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
         where: { campaignId: id },
         take: sample > 0 ? sample : undefined,
         orderBy: { createdAt: 'asc' },
+        // Copy Preview reads these; without them no campaign can be launched
+        include: { sequences: { orderBy: { stepNumber: 'asc' } } },
       })
       return leads
     }
@@ -105,17 +107,20 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
       })
     }
 
+    const approvable = { in: [FunnelStage.NEW, FunnelStage.VERIFIED] }
+
     if (body.approveAll) {
       await prisma.lead.updateMany({
         where: {
           campaignId: id,
           emailStatus: { in: [EmailStatus.VALID, EmailStatus.RISKY] },
+          funnelStage: approvable,
         },
         data: { funnelStage: FunnelStage.LEAD_APPROVED },
       })
     } else if (body.approvedLeadIds?.length) {
       await prisma.lead.updateMany({
-        where: { id: { in: body.approvedLeadIds }, campaignId: id },
+        where: { id: { in: body.approvedLeadIds }, campaignId: id, funnelStage: approvable },
         data: { funnelStage: FunnelStage.LEAD_APPROVED },
       })
     }

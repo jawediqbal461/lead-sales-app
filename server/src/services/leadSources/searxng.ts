@@ -8,6 +8,8 @@ const NOISE_DOMAINS = new Set([
   'wikipedia.org', 'reddit.com', 'quora.com', 'medium.com', 'pinterest.com',
   'yelp.com', 'tripadvisor.com', 'glassdoor.com', 'indeed.com', 'crunchbase.com',
   'amazon.com', 'ebay.com', 'google.com', 'bing.com', 'duckduckgo.com',
+  'facebook.com', 'instagram.com', 'linkedin.com', 'youtube.com', 'tiktok.com',
+  'twitter.com', 'x.com', 'clutch.co', 'g2.com', 'upwork.com', 'fiverr.com',
 ])
 
 interface SearxResult {

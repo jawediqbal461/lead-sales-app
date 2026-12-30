@@ -3,6 +3,11 @@ import { useNavigate } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { createCampaign, analyzeSite, suggestAudiences, createFromSite, approveBlueprint } from '../api/client'
 
+const apiError = (err: unknown, fallback: string): string => {
+  const data = (err as { response?: { data?: { message?: string; error?: string } } }).response?.data
+  return data?.message ?? data?.error ?? fallback
+}
+
 // ── Types ────────────────────────────────────────────────────────────────────
 interface SiteAnalysis {
   business_name: string
@@ -108,7 +113,7 @@ export function CampaignWizard() {
       setAnalysis(res.analysis as SiteAnalysis)
       setSiteText(res.siteText as string)
       setStep(2)
-    } catch { setError('Could not fetch site. Check the URL and try again.') }
+    } catch (err) { setError(apiError(err, 'Could not fetch site. Check the URL and try again.')) }
     finally { setLoading(false) }
   }
 
@@ -121,7 +126,7 @@ export function CampaignWizard() {
       setSegments(res.segments as AudienceSegment[])
       setSelectedSegmentIds(new Set((res.segments as AudienceSegment[]).map((s) => s.id)))
       setStep(4)
-    } catch { setError('Could not generate audience suggestions. Try again.'); setStep(3) }
+    } catch (err) { setError(apiError(err, 'Could not generate audience suggestions. Try again.')); setStep(3) }
     finally { setLoading(false) }
   }
 
@@ -134,7 +139,7 @@ export function CampaignWizard() {
       setBlueprint(res.blueprint as Blueprint)
       setBlueprintId(res.campaign_id as string)
       setStep(6)
-    } catch { setError('Failed to generate campaign. Try again.') }
+    } catch (err) { setError(apiError(err, 'Failed to generate campaign. Try again.')) }
     finally { setLoading(false) }
   }
 

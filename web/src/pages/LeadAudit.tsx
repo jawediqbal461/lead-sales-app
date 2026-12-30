@@ -33,6 +33,7 @@ export function LeadAudit() {
     queryKey: ['campaign-leads', campaignId],
     queryFn: () => getCampaignLeads(campaignId!),
     enabled: !!campaignId,
+    refetchInterval: 5000, // leads keep arriving while discovery runs
   })
 
   const mutation = useMutation({
