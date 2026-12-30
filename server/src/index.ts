@@ -16,6 +16,7 @@ import { startAiCopyWorker } from './workers/aiCopyWorker'
 import { startSendWorker } from './workers/sendWorker'
 import { startImapWorker, scheduleImapPolling } from './workers/imapWorker'
 import { initTelegramBot } from './telegram/bot'
+import { authenticate } from './lib/auth'
 
 const app = Fastify({
   logger: false, // Using pino directly
@@ -36,6 +37,14 @@ async function start(): Promise<void> {
     } catch (err) {
       done(err as Error, undefined)
     }
+  })
+
+  // Everything is behind auth except health, login, and signature-verified webhooks
+  const PUBLIC_PATHS = new Set(['/health', '/api/auth/login'])
+  app.addHook('onRequest', async (req, reply) => {
+    const path = req.url.split('?')[0]
+    if (req.method === 'OPTIONS' || PUBLIC_PATHS.has(path) || path.startsWith('/webhooks/')) return
+    await authenticate(req, reply)
   })
 
   // Routes

@@ -251,9 +251,8 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
 
     // Override search queries from selected audience segments
     if (selectedSegments && selectedSegments.length > 0) {
-      const allQueries = selectedSegments.flatMap((s) =>
-        location ? s.search_queries.map((q) => `${q} in ${location}`) : s.search_queries
-      )
+      // Location is applied once by the scraper via campaign.location — don't bake it in here
+      const allQueries = selectedSegments.flatMap((s) => s.search_queries)
       blueprint = {
         ...blueprint,
         campaign_name: analysis?.business_name ? `${analysis.business_name} — ${campaignType ?? 'Outreach'}` : blueprint.campaign_name,
@@ -267,7 +266,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
       data: {
         name: blueprint.campaign_name,
         niche: blueprint.icp,
-        location: 'Global',
+        location: location?.trim() || 'Global',
         offerPrompt: blueprint.offer_summary,
         status: CampaignStatus.DRAFT_BLUEPRINT,
         generationMode: GenerationMode.AI_SITE,

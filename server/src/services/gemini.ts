@@ -10,20 +10,26 @@ async function groqJson<T>(systemPrompt: string, userPrompt: string): Promise<T 
     const res = await axios.post(
       'https://api.groq.com/openai/v1/chat/completions',
       {
-        model: 'llama-3.1-70b-versatile',
+        model: 'openai/gpt-oss-120b',
         messages: [
           { role: 'system', content: systemPrompt + '\nRespond ONLY with valid JSON, no markdown.' },
           { role: 'user', content: userPrompt },
         ],
         temperature: 0.3,
-        max_tokens: 1500,
+        // gpt-oss spends tokens on reasoning before emitting content
+        max_tokens: 4000,
       },
       { headers: { Authorization: `Bearer ${config.groqApiKey}`, 'Content-Type': 'application/json' }, timeout: 30000 }
     )
-    const text: string = res.data.choices[0].message.content as string
+    const text = (res.data.choices[0].message.content ?? '') as string
+    if (!text.trim()) {
+      logger.error({ finishReason: res.data.choices[0].finish_reason }, 'Groq returned empty content')
+      return null
+    }
     return JSON.parse(text.replace(/```json\n?|\n?```/g, '').trim()) as T
   } catch (err) {
-    logger.error({ err }, 'Groq API call failed')
+    const detail = axios.isAxiosError(err) ? err.response?.data?.error?.message ?? err.message : String(err)
+    logger.error({ detail }, 'Groq API call failed')
     return null
   }
 }

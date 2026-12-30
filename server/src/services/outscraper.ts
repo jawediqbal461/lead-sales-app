@@ -20,8 +20,10 @@ export class OutscraperService {
 
   async searchPlaces(query: string, location: string, limit = 50): Promise<OutscraperPlace[]> {
     if (!this.apiKey) {
-      logger.warn('OUTSCRAPER_API_KEY not set — returning mock data')
-      return this.mockPlaces(query, location, limit)
+      throw new Error(
+        'OUTSCRAPER_API_KEY is not configured — cannot find real leads. ' +
+          'Set it in the server environment, or no lead source is available.'
+      )
     }
 
     try {
@@ -51,19 +53,6 @@ export class OutscraperService {
     }
   }
 
-  private mockPlaces(query: string, location: string, limit: number): OutscraperPlace[] {
-    const names = [
-      `${query} Business 1`, `${query} Co.`, `Top ${query} ${location}`,
-      `Best ${query}`, `${query} Experts`, `${query} Pro Services`,
-      `${query} Hub`, `${query} Solutions`, `${query} Plus`, `Premier ${query}`,
-    ]
-    return names.slice(0, Math.min(limit, names.length)).map((name, i) => ({
-      name,
-      website: `https://${name.toLowerCase().replace(/\s+/g, '-')}.com`,
-      phone: `+1-555-${String(1000 + i).padStart(4, '0')}`,
-      email: `info@${name.toLowerCase().replace(/\s+/g, '-')}.com`,
-    }))
-  }
 }
 
 export const outscraperService = new OutscraperService()
