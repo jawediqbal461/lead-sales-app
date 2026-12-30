@@ -27,4 +27,6 @@ export async function queueQualify(campaignId: string, delay = 45_000): Promise<
   })
 }
 
+export const dailyResetQueue = new Queue('daily-reset', { connection: redis })
+
 export const imapPollQueue = new Queue('imap-poll', { connection: redis, defaultJobOptions })

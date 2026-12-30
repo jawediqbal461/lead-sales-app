@@ -16,6 +16,10 @@ import { startAiCopyWorker } from './workers/aiCopyWorker'
 import { startSendWorker } from './workers/sendWorker'
 import { startImapWorker, scheduleImapPolling } from './workers/imapWorker'
 import { startQualifyWorker } from './workers/qualifyWorker'
+import { Worker } from 'bullmq'
+import { redis } from './lib/redis'
+import { mailerService } from './services/mailer'
+import { dailyResetQueue } from './workers/queues'
 import { initTelegramBot } from './telegram/bot'
 import { authenticate } from './lib/auth'
 
@@ -65,6 +69,10 @@ async function start(): Promise<void> {
   startAiCopyWorker()
   startSendWorker()
   startImapWorker()
+
+  // Sending limits are per day
+  new Worker('daily-reset', () => mailerService.resetDailyCounters(), { connection: redis })
+  await dailyResetQueue.add('reset', {}, { repeat: { pattern: '0 0 * * *' }, removeOnComplete: true })
 
   // Schedule IMAP polling
   await scheduleImapPolling()

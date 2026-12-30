@@ -30,7 +30,7 @@ export function startSendWorker(): Worker {
       }
 
       // Stop if lead replied or unsubscribed
-      const blockedStages: FunnelStage[] = [FunnelStage.REPLIED, FunnelStage.UNSUBSCRIBED, FunnelStage.CONVERTED]
+      const blockedStages: FunnelStage[] = [FunnelStage.REPLIED, FunnelStage.BOOKED, FunnelStage.UNSUBSCRIBED, FunnelStage.CONVERTED]
       if (blockedStages.includes(sequence.lead.funnelStage)) {
         logger.info({ sequenceId, funnelStage: sequence.lead.funnelStage }, 'Lead not in sendable state — skipping')
         await prisma.emailSequence.update({ where: { id: sequenceId }, data: { status: SequenceStatus.CANCELLED } })

@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma'
 import { geminiService } from '../services/gemini'
 import { FunnelStage, EmailStatus } from '@prisma/client'
 import { aiCopyQueue } from '../workers/queues'
+import { sendToLeads, moveLeads } from '../services/pipeline'
 
 const UpdateLeadSchema = z.object({
   funnelStage: z.nativeEnum(FunnelStage).optional(),
@@ -13,7 +14,7 @@ const UpdateLeadSchema = z.object({
 
 const BulkSchema = z.object({
   ids: z.array(z.string()).min(1).max(2000),
-  action: z.enum(['approve', 'delete']),
+  action: z.enum(['approve', 'delete', 'send', 'replied', 'booked', 'converted', 'closed']),
 })
 
 export async function leadRoutes(app: FastifyInstance): Promise<void> {
@@ -35,6 +36,11 @@ export async function leadRoutes(app: FastifyInstance): Promise<void> {
     if (action === 'delete') {
       const { count } = await prisma.lead.deleteMany({ where: { id: { in: ids } } })
       return { done: count, skipped: ids.length - count }
+    }
+
+    if (action !== 'approve') {
+      const done = action === 'send' ? await sendToLeads(ids) : await moveLeads(ids, action)
+      return { done, skipped: ids.length - done }
     }
 
     // Only leads with a usable address that have not entered the send pipeline
@@ -65,7 +71,19 @@ export async function leadRoutes(app: FastifyInstance): Promise<void> {
       count(after(CONVERTED)),
       prisma.inbox.count({ where: { isWarmupDone: true } }),
     ])
-    return { total, withEmail, goodFit, approved, contacted, replied, positive, booked, converted, inboxes }
+    const groups = await prisma.lead.groupBy({ by: ['funnelStage'], _count: true })
+    const at = (...stages: FunnelStage[]) => groups.filter((g) => stages.includes(g.funnelStage)).reduce((n, g) => n + g._count, 0)
+    const steps = {
+      leads: at(FunnelStage.NEW, FunnelStage.VERIFIED),
+      review: at(LEAD_APPROVED, COPY_APPROVED),
+      followup: at(QUEUED, CONTACTED),
+      replied: at(REPLIED),
+      booked: at(BOOKED),
+      converted: at(CONVERTED),
+      closed: at(FunnelStage.UNSUBSCRIBED),
+    }
+
+    return { steps, total, withEmail, goodFit, approved, contacted, replied, positive, booked, converted, inboxes }
   })
 
   app.get<{ Params: { id: string } }>('/api/leads/:id', async (req, reply) => {

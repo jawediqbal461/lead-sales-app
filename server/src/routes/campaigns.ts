@@ -2,9 +2,8 @@ import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { prisma } from '../lib/prisma'
 import { logger } from '../lib/logger'
-import { scrapeQueue, aiCopyQueue, sendQueue, enrichQueue, queueQualify } from '../workers/queues'
-import { CampaignStatus, EmailStatus, FunnelStage, SequenceStatus, GenerationMode } from '@prisma/client'
-import { config } from '../config'
+import { scrapeQueue, enrichQueue, queueQualify } from '../workers/queues'
+import { CampaignStatus, EmailStatus, FunnelStage, GenerationMode } from '@prisma/client'
 import axios from 'axios'
 import * as cheerio from 'cheerio'
 import { geminiService } from '../services/gemini'
@@ -17,11 +16,6 @@ const CreateCampaignSchema = z.object({
   dailyLimit: z.number().int().min(1).max(100).default(20),
 })
 
-const ApproveLeadsSchema = z.object({
-  approveAll: z.boolean().optional(),
-  approvedLeadIds: z.array(z.string()).optional(),
-  rejectLeadIds: z.array(z.string()).optional(),
-})
 
 export async function campaignRoutes(app: FastifyInstance): Promise<void> {
   // List all campaigns
@@ -109,110 +103,6 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
     })
     if (queued) await queueQualify(req.params.id, 0)
     return { queued }
-  })
-
-  // Gate #1: Approve leads and trigger AI copy generation
-  app.post<{ Params: { id: string } }>('/api/campaigns/:id/approve-leads', async (req, reply) => {
-    const { id } = req.params
-    const body = ApproveLeadsSchema.parse(req.body)
-
-    const campaign = await prisma.campaign.findUnique({ where: { id } })
-    if (!campaign) return reply.code(404).send({ error: 'Campaign not found' })
-
-    if (body.rejectLeadIds?.length) {
-      await prisma.lead.deleteMany({
-        where: { id: { in: body.rejectLeadIds }, campaignId: id },
-      })
-    }
-
-    const approvable = { in: [FunnelStage.NEW, FunnelStage.VERIFIED] }
-
-    if (body.approveAll) {
-      await prisma.lead.updateMany({
-        where: {
-          campaignId: id,
-          emailStatus: { in: [EmailStatus.VALID, EmailStatus.RISKY] },
-          funnelStage: approvable,
-        },
-        data: { funnelStage: FunnelStage.LEAD_APPROVED },
-      })
-    } else if (body.approvedLeadIds?.length) {
-      await prisma.lead.updateMany({
-        where: { id: { in: body.approvedLeadIds }, campaignId: id, funnelStage: approvable },
-        data: { funnelStage: FunnelStage.LEAD_APPROVED },
-      })
-    }
-
-    // Queue AI copy generation
-    await aiCopyQueue.add('ai-copy', { campaignId: id })
-
-    logger.info({ campaignId: id }, 'Gate #1 passed — AI copy queued')
-    return { success: true, message: 'Leads approved. AI sequences are being generated.' }
-  })
-
-  // Gate #2: Approve copy and launch campaign
-  app.post<{ Params: { id: string } }>('/api/campaigns/:id/launch', async (req, reply) => {
-    const { id } = req.params
-
-    const campaign = await prisma.campaign.findUnique({ where: { id } })
-    if (!campaign) return reply.code(404).send({ error: 'Campaign not found' })
-
-    // Approve all DRAFT sequences
-    await prisma.emailSequence.updateMany({
-      where: {
-        lead: { campaignId: id },
-        status: SequenceStatus.DRAFT,
-      },
-      data: { status: SequenceStatus.APPROVED },
-    })
-
-    // Schedule Step 1 immediately for each approved lead
-    const leads = await prisma.lead.findMany({
-      where: { campaignId: id, funnelStage: FunnelStage.COPY_APPROVED },
-      include: {
-        sequences: {
-          where: { status: SequenceStatus.APPROVED },
-        },
-      },
-    })
-
-    // Spread sends out so a batch doesn't leave the inbox in one burst
-    const jitter = (): number =>
-      Math.floor(Math.random() * (config.sendJitterMaxMs - config.sendJitterMinMs + 1)) + config.sendJitterMinMs
-
-    let queued = 0
-    const dailyLimit = campaign.dailyLimit
-    for (const lead of leads.slice(0, dailyLimit)) {
-      const step1 = lead.sequences.find((s) => s.stepNumber === 1)
-      if (!step1) continue
-
-      const step2DelayMs = config.step2DelayDays * 24 * 60 * 60 * 1000
-      const step3DelayMs = config.step3DelayDays * 24 * 60 * 60 * 1000
-
-      await sendQueue.add('send', { sequenceId: step1.id }, { delay: jitter() })
-
-      // Schedule step 2 and 3
-      const step2 = lead.sequences.find((s) => s.stepNumber === 2)
-      const step3 = lead.sequences.find((s) => s.stepNumber === 3)
-
-      if (step2) await sendQueue.add('send', { sequenceId: step2.id }, { delay: step2DelayMs + jitter() })
-      if (step3) await sendQueue.add('send', { sequenceId: step3.id }, { delay: step3DelayMs + jitter() })
-
-      await prisma.lead.update({
-        where: { id: lead.id },
-        data: { funnelStage: FunnelStage.QUEUED },
-      })
-
-      queued++
-    }
-
-    await prisma.campaign.update({
-      where: { id },
-      data: { status: CampaignStatus.ACTIVE },
-    })
-
-    logger.info({ campaignId: id, queued }, 'Gate #2 passed — campaign launched')
-    return { success: true, message: `Campaign launched. ${queued} leads queued for outreach.` }
   })
 
   // Step 1: Analyze site → return business summary

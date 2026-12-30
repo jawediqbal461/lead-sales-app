@@ -4,11 +4,10 @@ import { Sidebar } from './components/layout/Sidebar'
 import { Dashboard } from './pages/Dashboard'
 import { CampaignWizard } from './pages/CampaignWizard'
 import { Leads } from './pages/Leads'
-import { CopyPreview } from './pages/CopyPreview'
 import { ReplyQueue } from './pages/ReplyQueue'
 import { InboxHealth } from './pages/InboxHealth'
 import { Login } from './pages/Login'
-import { CampaignPicker } from './pages/CampaignPicker'
+import { STEPS } from './lib/steps'
 import { isAuthenticated } from './api/client'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -40,9 +39,9 @@ export default function App() {
                   <Route path="/campaigns" element={<Dashboard />} />
                   <Route path="/campaigns/new" element={<CampaignWizard />} />
                   <Route path="/campaigns/:id" element={<Leads />} />
-                  <Route path="/campaigns/:id/copy" element={<CopyPreview />} />
-                  <Route path="/leads" element={<Leads />} />
-                  <Route path="/copy" element={<CampaignPicker title="Copy Preview" suffix="/copy" />} />
+                  <Route path="/campaigns/:id/copy" element={<Navigate to="/review" replace />} />
+                  {STEPS.map((s) => <Route key={s.key} path={s.path} element={<Leads key={s.key} step={s.key} />} />)}
+                  <Route path="/copy" element={<Navigate to="/review" replace />} />
                   <Route path="/replies" element={<ReplyQueue />} />
                   <Route path="/inboxes" element={<InboxHealth />} />
                 </Routes>
