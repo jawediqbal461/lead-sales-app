@@ -29,7 +29,7 @@ services:
       ENCRYPTION_KEY: ${ENCRYPTION_KEY}
       GEMINI_API_KEY: ${GEMINI_API_KEY}
       GROQ_API_KEY: ${GROQ_API_KEY}
-      OUTSCRAPER_API_KEY: ${OUTSCRAPER_API_KEY}
+      SEARXNG_URL: ${SEARXNG_URL:-http://searxng:8080}
       MILLION_VERIFIER_API_KEY: ${MILLION_VERIFIER_API_KEY}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID}
@@ -49,10 +49,24 @@ services:
     depends_on:
       - postgres
       - redis
+      - searxng
     restart: unless-stopped
     networks:
       - internal
     command: sh -c "npx prisma db push --accept-data-loss && node dist/index.js"
+
+  # Self-hosted metasearch used for lead discovery. Not published to the host:
+  # only the server container reaches it, over the internal network.
+  searxng:
+    image: searxng/searxng:latest
+    volumes:
+      - ./searxng:/etc/searxng
+    environment:
+      SEARXNG_BASE_URL: http://searxng:8080/
+      SEARXNG_SECRET: ${SEARXNG_SECRET:?SEARXNG_SECRET must be set in .env}
+    restart: unless-stopped
+    networks:
+      - internal
 
   web:
     build:

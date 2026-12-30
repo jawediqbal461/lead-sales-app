@@ -2,8 +2,7 @@ import { Worker, Job } from 'bullmq'
 import { redis } from '../lib/redis'
 import { prisma } from '../lib/prisma'
 import { logger } from '../lib/logger'
-import { outscraperService } from '../services/outscraper'
-import { scraperService } from '../services/scraper'
+import { findLeads } from '../services/leadSources'
 import { enrichQueue } from './queues'
 import { CampaignStatus } from '@prisma/client'
 
@@ -24,23 +23,20 @@ export function startScrapeWorker(): Worker {
       await job.updateProgress(10)
 
       // AI campaigns store targeted search queries in the blueprint; fall back to the niche field
-      const brief = campaign.aiBriefJson as { search_queries?: string[] } | null
+      const brief = campaign.aiBriefJson as { search_queries?: string[]; campaign_type?: string } | null
       const queries = brief?.search_queries?.length ? brief.search_queries : [campaign.niche]
       const perQuery = Math.max(10, Math.ceil(50 / queries.length))
 
-      const places = (
-        await Promise.all(
-          queries.map((q) =>
-            outscraperService
-              .searchPlaces(q, campaign.location, perQuery)
-              .catch((err) => {
-                logger.warn({ campaignId, query: q, err: (err as Error).message }, 'Query failed')
-                return []
-              })
-          )
-        )
-      ).flat()
-      logger.info({ campaignId, queries: queries.length, placesFound: places.length }, 'Outscraper results')
+      // Sequential: the public OSM endpoints rate-limit per IP
+      const places = []
+      for (const q of queries) {
+        try {
+          places.push(...(await findLeads(q, campaign.location, perQuery, brief?.campaign_type)))
+        } catch (err) {
+          logger.warn({ campaignId, query: q, err: (err as Error).message }, 'Query failed')
+        }
+      }
+      logger.info({ campaignId, queries: queries.length, placesFound: places.length }, 'Lead discovery complete')
 
       await job.updateProgress(40)
 

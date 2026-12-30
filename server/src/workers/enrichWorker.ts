@@ -24,7 +24,7 @@ export function startEnrichWorker(): Worker {
         const scraped = await scraperService.scrapeWebsite(lead.website)
         context = scraped.context
 
-        // If no email from Outscraper, try scraping contact page
+        // If the discovery source gave no email, try the contact page
         if (!email && scraped.emails.length > 0) {
           email = scraped.emails[0]
         } else if (!email) {

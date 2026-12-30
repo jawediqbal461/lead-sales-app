@@ -59,6 +59,8 @@ export interface CampaignBlueprint {
   offer_summary: string
   angle: string
   cta_type: string
+  /** Set when the campaign came from the wizard; the scraper picks a lead source from it */
+  campaign_type?: string
 }
 
 const MOCK_BLUEPRINT: CampaignBlueprint = {

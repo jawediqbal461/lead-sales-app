@@ -259,6 +259,8 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
       const allQueries = selectedSegments.flatMap((s) => s.search_queries)
       blueprint = {
         ...blueprint,
+        // The scraper reads this to pick a lead source
+        campaign_type: campaignType,
         campaign_name: analysis?.business_name ? `${analysis.business_name} — ${campaignType ?? 'Outreach'}` : blueprint.campaign_name,
         icp: selectedSegments.map((s) => s.name).join(', '),
         search_queries: [...new Set(allQueries)].slice(0, 10),

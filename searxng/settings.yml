@@ -1,0 +1,25 @@
+use_default_settings: true
+
+general:
+  instance_name: "LeadFlow Search"
+  # No public UI — this instance only serves the server container
+  enable_metrics: false
+
+search:
+  # json is off by default; the lead source reads it
+  formats:
+    - html
+    - json
+  safe_search: 0
+  autocomplete: ""
+
+server:
+  # Overridden by SEARXNG_SECRET from the environment
+  secret_key: "set-via-SEARXNG_SECRET"
+  # The bot limiter would block our own API calls. Safe to disable because
+  # this container is not published to the host or the internet.
+  limiter: false
+  image_proxy: false
+
+ui:
+  static_use_hash: true

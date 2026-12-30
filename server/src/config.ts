@@ -21,7 +21,8 @@ export const config = {
 
   geminiApiKey: optional('GEMINI_API_KEY', ''),
   groqApiKey: optional('GROQ_API_KEY', ''),
-  outscraperApiKey: optional('OUTSCRAPER_API_KEY', ''),
+  // Self-hosted SearXNG instance used for search-based lead discovery
+  searxngUrl: optional('SEARXNG_URL', ''),
   millionVerifierApiKey: optional('MILLION_VERIFIER_API_KEY', ''),
 
   telegramBotToken: optional('TELEGRAM_BOT_TOKEN', ''),
