@@ -5,25 +5,17 @@ import { searxngLeadSource } from './searxng'
 
 export { RawLead, LeadSource } from './types'
 
-/**
- * Local trades live in OpenStreetMap; agencies, creators and online stores
- * do not, so those campaign types go to search instead.
- */
-function orderFor(campaignType: string | undefined): LeadSource[] {
-  return campaignType === 'direct_outreach'
-    ? [osmLeadSource, searxngLeadSource]
-    : [searxngLeadSource, osmLeadSource]
-}
+// Search first: it finds agencies and online businesses, which maps do not list
+const SOURCES: LeadSource[] = [searxngLeadSource, osmLeadSource]
 
 export async function findLeads(
   query: string,
   location: string,
-  limit: number,
-  campaignType?: string
+  limit: number
 ): Promise<RawLead[]> {
   const place = /^global$/i.test(location.trim()) ? '' : location.trim()
 
-  const sources = orderFor(campaignType).filter((s) => s.isConfigured())
+  const sources = SOURCES.filter((s) => s.isConfigured())
 
   if (sources.length === 0) {
     throw new Error('No lead source is configured. Set SEARXNG_URL to enable search-based discovery.')

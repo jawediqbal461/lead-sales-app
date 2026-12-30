@@ -23,7 +23,7 @@ export function startScrapeWorker(): Worker {
       await job.updateProgress(10)
 
       // AI campaigns store targeted search queries in the blueprint; fall back to the niche field
-      const brief = campaign.aiBriefJson as { search_queries?: string[]; campaign_type?: string } | null
+      const brief = campaign.aiBriefJson as { search_queries?: string[] } | null
       const queries = brief?.search_queries?.length ? brief.search_queries : [campaign.niche]
       const perQuery = Math.max(10, Math.ceil(50 / queries.length))
 
@@ -31,7 +31,7 @@ export function startScrapeWorker(): Worker {
       const places = []
       for (const q of queries) {
         try {
-          places.push(...(await findLeads(q, campaign.location, perQuery, brief?.campaign_type)))
+          places.push(...(await findLeads(q, campaign.location, perQuery)))
         } catch (err) {
           logger.warn({ campaignId, query: q, err: (err as Error).message }, 'Query failed')
         }

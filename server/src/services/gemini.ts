@@ -157,9 +157,9 @@ Return JSON with exactly this shape:
   async generateCampaignBlueprint(siteText: string, url: string, campaignType?: string): Promise<CampaignBlueprint> {
     const typeInstructions: Record<string, string> = {
       direct_outreach: `TARGET TYPE: Direct B2B Outreach
-- search_queries: 5-7 Google Maps / Google Search queries to find LOCAL BUSINESS OWNERS and decision makers (e.g. "plumbers in New York", "restaurant owners Chicago", "dental clinic owners Los Angeles")
-- icp: Describe the business owner or decision maker persona
-- cta_type: Use BOOK_CALL or AUDIT`,
+- search_queries: 5-7 web search queries to find companies or professionals who would BUY this product themselves, based on its actual target market (local trades only if the product is built for them)
+- icp: Describe that buyer
+- cta_type: Use BOOK_CALL, FREE_TRIAL or AUDIT`,
       influencer: `TARGET TYPE: YouTubers & Influencers / Content Creators
 - search_queries: 5-7 search queries to find CONTENT CREATORS in relevant niches (e.g. "tech YouTubers", "Instagram lifestyle influencers", "marketing podcast hosts", "finance TikTokers")
 - icp: Describe the content creator profile (niche, audience size, platform)
@@ -230,7 +230,7 @@ Return JSON:
 
   async suggestAudiences(analysis: SiteAnalysis, campaignType: string): Promise<AudienceSegment[]> {
     const typeContext: Record<string, string> = {
-      direct_outreach: 'Find LOCAL BUSINESS OWNERS and decision makers via Google Maps / Google Search. Each segment = a different business niche to target.',
+      direct_outreach: 'Find the people who would BUY this product themselves, taken from its stated target market. Rank by who already does this job and pays for tools like it. Suggest local shops or trades only if the product is built for them; an owner who would hire someone else to do this work is not a buyer. Each segment = a different buyer type.',
       influencer: 'Find CONTENT CREATORS and influencers on YouTube, Instagram, TikTok. Each segment = a different creator niche.',
       affiliate: 'Find AFFILIATE MARKETERS, media buyers, performance marketing agencies. Each segment = a different marketer type.',
       ecommerce: 'Find ONLINE STORE OWNERS on Shopify, WooCommerce, Amazon. Each segment = a different e-commerce niche.',
@@ -248,13 +248,15 @@ BUSINESS:
 
 CAMPAIGN STRATEGY: ${ctx}
 
+Search queries must be short phrases that return company websites, not "best of" or "top 10" articles.
+
 Return JSON array of exactly 4 segments:
 [
   {
     "id": "segment_1",
     "name": "Segment name (5 words max)",
     "description": "Who they are and why they need this offer (1-2 sentences)",
-    "platform": "Google Maps / YouTube / Instagram / LinkedIn / Google Search",
+    "platform": "Google Search / Google Maps / YouTube / Instagram / LinkedIn",
     "search_queries": ["query1", "query2", "query3", "query4", "query5"],
     "cta_type": "BOOK_CALL or FREE_TRIAL or DEMO or AUDIT or COLLAB or AFFILIATE_JOIN"
   }
