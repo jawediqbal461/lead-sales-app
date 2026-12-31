@@ -5,6 +5,7 @@ import { prisma } from '../lib/prisma'
 import { logger } from '../lib/logger'
 import { decrypt } from '../lib/crypto'
 import { geminiService } from '../services/gemini'
+import { readReplyText } from '../services/replyText'
 import { sendReplyAlert } from '../telegram/bot'
 import { FunnelStage, SequenceStatus, AiIntent, ReviewStatus } from '@prisma/client'
 
@@ -26,6 +27,8 @@ async function pollInbox(inboxId: string): Promise<void> {
     logger: false,
   })
 
+  client.on('error', (err) => logger.warn({ inboxId, err: err.message }, 'IMAP connection error'))
+
   try {
     await client.connect()
     const lock = await client.getMailboxLock('INBOX')
@@ -36,37 +39,34 @@ async function pollInbox(inboxId: string): Promise<void> {
       const since = new Date(Date.now() - 24 * 60 * 60 * 1000)
       const messages = client.fetch(
         { since, seen: false },
-        { uid: true, envelope: true, source: true, headers: ['in-reply-to', 'references', 'from'] }
+        { uid: true, envelope: true, source: true }
       )
 
       const processedUids: number[] = []
       for await (const msg of messages) {
-        processedUids.push(msg.uid)
         const fromEmail = msg.envelope?.from?.[0]?.address?.toLowerCase()
-        const inReplyTo = (msg.headers as Map<string, string> | undefined)?.get('in-reply-to') ?? ''
-        const subject = msg.envelope?.subject ?? ''
-        const bodyBuffer = msg.source
-        const bodyText = bodyBuffer ? bodyBuffer.toString('utf8').slice(0, 3000) : ''
+        if (!fromEmail || fromEmail === inbox.email.toLowerCase()) continue
 
-        if (!fromEmail) continue
-
-        // Try to match to a lead
+        const inReplyTo = msg.envelope?.inReplyTo?.trim()
+        // Match only on the sender's address or a reply to a message we sent. A condition
+        // left undefined would match any lead that has emails at all.
         const lead = await prisma.lead.findFirst({
           where: {
             OR: [
-              { email: fromEmail },
-              {
-                sequences: {
-                  some: { messageId: inReplyTo || undefined },
-                },
-              },
+              { email: { equals: fromEmail, mode: 'insensitive' as const } },
+              ...(inReplyTo ? [{ sequences: { some: { messageId: inReplyTo } } }] : []),
             ],
             funnelStage: { notIn: [FunnelStage.UNSUBSCRIBED, FunnelStage.CONVERTED] },
           },
           include: { campaign: true },
         })
 
+        // Other mail in this mailbox is the owner's: leave it untouched and unread
         if (!lead) continue
+
+        processedUids.push(msg.uid)
+        const subject = msg.envelope?.subject ?? ''
+        const bodyText = msg.source ? await readReplyText(msg.source) : ''
 
         // Stop-on-reply: cancel all QUEUED sequences for this lead
         await prisma.emailSequence.updateMany({

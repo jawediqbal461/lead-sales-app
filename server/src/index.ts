@@ -52,6 +52,18 @@ async function start(): Promise<void> {
     await authenticate(req, reply)
   })
 
+  app.setErrorHandler((err: Error & { statusCode?: number; code?: string }, req, reply) => {
+    const status = err.name === 'ZodError' ? 400 : err.code === 'P2002' ? 409 : err.statusCode ?? 500
+    if (status >= 500) logger.error({ url: req.url, err: err.message }, 'Request failed')
+
+    let message = err.message
+    if (err.name === 'ZodError') message = 'Some fields are missing or not valid.'
+    else if (err.code === 'P2002') message = 'This already exists.'
+    // Internals are only shown to the signed-in admin
+    else if (status === 500 && PUBLIC_PATHS.has(req.url.split('?')[0])) message = 'Something went wrong.'
+    return reply.status(status).send({ statusCode: status, error: message, message })
+  })
+
   // Routes
   await app.register(healthRoutes)
   await app.register(authRoutes)

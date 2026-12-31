@@ -1,4 +1,5 @@
 import nodemailer, { Transporter } from 'nodemailer'
+import { ImapFlow } from 'imapflow'
 import { prisma } from '../lib/prisma'
 import { decrypt } from '../lib/crypto'
 import { logger } from '../lib/logger'
@@ -13,7 +14,39 @@ export interface SendOptions {
   references?: string
 }
 
+export interface LoginDetails {
+  email: string
+  password: string
+  smtpHost: string
+  smtpPort: number
+  imapHost: string
+  imapPort: number
+}
+
 export class MailerService {
+  /** Returns why sending or reply-reading would fail, or null when both work. */
+  async testLogin(d: LoginDetails): Promise<string | null> {
+    const auth = { user: d.email, pass: d.password }
+    try {
+      await nodemailer
+        .createTransport({ host: d.smtpHost, port: d.smtpPort, secure: d.smtpPort === 465, auth, connectionTimeout: 15000, greetingTimeout: 15000 })
+        .verify()
+    } catch (err) {
+      return `SMTP (sending) failed: ${(err as Error).message}`
+    }
+
+    const client = new ImapFlow({ host: d.imapHost, port: d.imapPort, secure: d.imapPort === 993, auth, logger: false, connectionTimeout: 15000 })
+    client.on('error', () => {}) // an unhandled 'error' event would stop the whole server
+    try {
+      await client.connect()
+      await client.logout()
+    } catch (err) {
+      client.close()
+      return `IMAP (replies) failed: ${(err as Error).message}`
+    }
+    return null
+  }
+
   async selectHealthyInbox(): Promise<Inbox | null> {
     // Filtered in JS because Prisma can't compare two columns in a where clause
     const inboxes = await prisma.inbox.findMany({

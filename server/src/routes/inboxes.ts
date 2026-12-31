@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { prisma } from '../lib/prisma'
 import { encrypt } from '../lib/crypto'
 import { config } from '../config'
+import { mailerService } from '../services/mailer'
 import { scheduleInboxPolling, unscheduleInboxPolling } from '../workers/imapWorker'
 
 const UpdateInboxSchema = z.object({
@@ -57,6 +58,9 @@ export async function inboxRoutes(app: FastifyInstance): Promise<void> {
 
     const encryptedSecret = await encrypt(body.password)
     const { password: _, ...rest } = body
+
+    const problem = await mailerService.testLogin(body)
+    if (problem) return reply.code(400).send({ error: problem, message: problem })
 
     const inbox = await prisma.inbox.create({
       data: { ...rest, encryptedSecret },
