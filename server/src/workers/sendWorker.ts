@@ -4,6 +4,9 @@ import { prisma } from '../lib/prisma'
 import { logger } from '../lib/logger'
 import { mailerService } from '../services/mailer'
 import { prepareEmail } from '../services/emailText'
+import { getBrand } from '../services/brand'
+import { ctaFor, renderEmail } from '../services/emailTemplate'
+import { typeOf } from '../services/campaignTypes'
 import { FunnelStage, SequenceStatus } from '@prisma/client'
 
 export interface SendJobData {
@@ -54,9 +57,19 @@ export function startSendWorker(): Worker {
         throw new Error('No healthy inbox with remaining quota — will retry')
       }
 
+      const brand = await getBrand()
       const messageId = await mailerService.sendEmail(inbox, {
         to: sequence.lead.email,
-        ...email,
+        subject: email.subject,
+        ...renderEmail({
+          body: email.body,
+          brand,
+          style: brand.coldStyle,
+          optOut: true,
+          cta: ctaFor(brand, typeOf(sequence.lead.campaign).key),
+        }),
+        fromName: brand.senderName,
+        unsubscribable: true,
       })
 
       await prisma.emailSequence.update({

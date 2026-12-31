@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma'
 import { logger } from '../lib/logger'
 import { geminiService } from '../services/gemini'
 import { typeOf } from '../services/campaignTypes'
+import { getBrand } from '../services/brand'
 import { CampaignStatus, EmailStatus, FunnelStage } from '@prisma/client'
 
 export interface AiCopyJobData {
@@ -36,7 +37,7 @@ export function startAiCopyWorker(): Worker {
       for (const lead of leads) {
         try {
           const context = `Business: ${lead.businessName}\nWebsite: ${lead.website ?? 'N/A'}\n${lead.scrapedContext ?? ''}`
-          const sequence = await geminiService.generateSequence(context, campaign.offerPrompt, typeOf(campaign), (campaign.aiBriefJson as { tone?: string } | null)?.tone)
+          const sequence = await geminiService.generateSequence(context, campaign.offerPrompt, typeOf(campaign), (campaign.aiBriefJson as { tone?: string } | null)?.tone, (await getBrand()).knowledge)
 
           // Create 3 sequence steps
           await prisma.emailSequence.createMany({

@@ -6,6 +6,7 @@ import { logger } from '../lib/logger'
 import { decrypt } from '../lib/crypto'
 import { geminiService } from '../services/gemini'
 import { readReplyText } from '../services/replyText'
+import { getBrand } from '../services/brand'
 import { sendReplyAlert } from '../telegram/bot'
 import { FunnelStage, SequenceStatus, AiIntent, ReviewStatus } from '@prisma/client'
 
@@ -83,10 +84,10 @@ async function pollInbox(inboxId: string): Promise<void> {
         })
 
         // AI classification
-        const classification = await geminiService.classifyAndDraftReply(
-          bodyText,
-          lead.campaign.offerPrompt
-        )
+        // The List-Unsubscribe header produces exactly this; no need to ask the AI
+        const classification = /^\s*unsubscribe\s*$/i.test(subject)
+          ? { intent: AiIntent.NOT_INTERESTED, draftReply: '' }
+          : await geminiService.classifyAndDraftReply(bodyText, lead.campaign.offerPrompt, await getBrand())
 
         // Auto-unsubscribe NOT_INTERESTED
         if (classification.intent === AiIntent.NOT_INTERESTED) {
@@ -104,6 +105,7 @@ async function pollInbox(inboxId: string): Promise<void> {
             incomingText: bodyText,
             aiIntent: classification.intent,
             aiDraftReply: classification.draftReply,
+            messageId: msg.envelope?.messageId,
             reviewStatus: ReviewStatus.PENDING_HUMAN,
           },
         })

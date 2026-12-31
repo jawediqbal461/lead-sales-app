@@ -151,6 +151,7 @@ model ReplyInbox {
   aiDraftReply      String?      @map("ai_draft_reply")
   reviewStatus      ReviewStatus @default(PENDING_HUMAN) @map("review_status")
   telegramMessageId String?      @map("telegram_message_id")
+  messageId         String?      @map("message_id")
   createdAt         DateTime     @default(now()) @map("created_at")
   lead              Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
 
@@ -199,4 +200,11 @@ enum ConversionStatus {
   PAID
   WON
   LOST
+}
+
+model BrandSettings {
+  id   String @id
+  data Json
+
+  @@map("brand_settings")
 }

@@ -2,7 +2,7 @@ import TelegramBot from 'node-telegram-bot-api'
 import { config } from '../config'
 import { logger } from '../lib/logger'
 import { prisma } from '../lib/prisma'
-import { mailerService } from '../services/mailer'
+import { sendReplyEmail } from '../services/sendReply'
 import { ReviewStatus } from '@prisma/client'
 
 let bot: TelegramBot | null = null
@@ -58,7 +58,7 @@ export function initTelegramBot(): void {
 async function handleApproveReply(replyId: string, chatId: number): Promise<void> {
   const reply = await prisma.replyInbox.findUnique({
     where: { id: replyId },
-    include: { lead: true },
+    include: { lead: { include: { campaign: true } } },
   })
 
   if (!reply || !reply.aiDraftReply?.trim()) {
@@ -77,18 +77,10 @@ async function handleApproveReply(replyId: string, chatId: number): Promise<void
     return
   }
 
-  const inbox = await mailerService.selectHealthyInbox()
-  if (!inbox) {
+  if (!(await sendReplyEmail(reply, reply.aiDraftReply))) {
     await bot!.sendMessage(chatId, '❌ No healthy inbox available')
     return
   }
-
-  await mailerService.sendEmail(inbox, {
-    to: reply.lead.email,
-    subject: `Re: ${reply.incomingSubject}`,
-    body: reply.aiDraftReply,
-    inReplyTo: undefined,
-  })
 
   await prisma.replyInbox.update({
     where: { id: replyId },

@@ -55,6 +55,13 @@ export const updateCampaign = (id: string, data: unknown) => api.patch(`/campaig
 export const getCampaignLeads = (id: string, sample?: number) =>
   api.get(`/campaigns/${id}/leads`, { params: sample ? { sample } : {} }).then((r) => r.data)
 
+// Emails
+export const getBrand = () => api.get('/brand').then((r) => r.data)
+export const saveBrand = (data: unknown) => api.put('/brand', data).then((r) => r.data)
+export const previewEmail = (draft: unknown) => api.post('/email/preview', draft).then((r) => r.data)
+export const testEmail = (draft: unknown) => api.post('/email/test', draft).then((r) => r.data)
+export const saveSequence = (id: string, data: { subject: string; body: string }) => api.patch(`/sequences/${id}`, data).then((r) => r.data)
+
 // Leads
 export const getCampaignTypes = () => api.get('/campaign-types').then((r) => r.data)
 export const createEmptyCampaign = (data: unknown) => api.post('/campaigns/empty', data).then((r) => r.data)
@@ -81,8 +88,8 @@ export const resetDailyCounters = () => api.post('/inboxes/reset-daily').then((r
 export const getReplies = (status?: string) =>
   api.get('/replies', { params: status ? { status } : {} }).then((r) => r.data)
 export const getReply = (id: string) => api.get(`/replies/${id}`).then((r) => r.data)
-export const sendReply = (id: string, editedReply?: string) =>
-  api.post(`/replies/${id}/send`, editedReply ? { editedReply } : {}).then((r) => r.data)
+export const sendReply = (id: string, editedReply?: string, style?: string) =>
+  api.post(`/replies/${id}/send`, { editedReply, style }).then((r) => r.data)
 export const dismissReply = (id: string) => api.post(`/replies/${id}/dismiss`).then((r) => r.data)
 export const updateReply = (id: string, aiDraftReply: string) =>
   api.patch(`/replies/${id}`, { aiDraftReply }).then((r) => r.data)

@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { getReplies, sendReply, dismissReply, updateReply } from '../api/client'
 import { IntentBadge } from '../components/ui/Badge'
 import { Send, X, Edit3, Check } from 'lucide-react'
+import { EmailPreview, errorText } from '../components/EmailPreview'
 
 interface Reply {
   id: string
@@ -25,6 +26,11 @@ export function ReplyQueue() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editText, setEditText] = useState('')
   const [statusFilter, setStatusFilter] = useState('PENDING_HUMAN')
+  const [previewId, setPreviewId] = useState<string | null>(null)
+  const [styles, setStyles] = useState<Record<string, 'plain' | 'branded'>>({})
+  // Warm answers get the branded template unless the user picks otherwise
+  const styleOf = (r: Reply) => styles[r.id] ?? (['INTERESTED', 'OBJECTION', 'PRICE_QUERY'].includes(r.aiIntent) ? 'branded' : 'plain')
+  const textOf = (r: Reply) => (editingId === r.id ? editText : r.aiDraftReply ?? '')
 
   const { data: replies = [], isLoading } = useQuery({
     queryKey: ['replies', statusFilter],
@@ -33,7 +39,7 @@ export function ReplyQueue() {
   })
 
   const sendMutation = useMutation({
-    mutationFn: ({ id, edited }: { id: string; edited?: string }) => sendReply(id, edited),
+    mutationFn: ({ id, edited, style }: { id: string; edited?: string; style: string }) => sendReply(id, edited, style),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['replies'] }),
   })
 
@@ -154,7 +160,7 @@ export function ReplyQueue() {
               {reply.reviewStatus === 'PENDING_HUMAN' && (
                 <div className="flex gap-2 flex-wrap">
                   <button
-                    onClick={() => sendMutation.mutate({ id: reply.id })}
+                    onClick={() => sendMutation.mutate({ id: reply.id, edited: editingId === reply.id ? editText : undefined, style: styleOf(reply) })}
                     disabled={sendMutation.isPending}
                     className="flex items-center gap-1 bg-green-600 text-white px-4 py-1.5 rounded-lg text-xs font-medium hover:bg-green-700 disabled:opacity-50"
                   >
@@ -173,7 +179,7 @@ export function ReplyQueue() {
                   )}
                   {editingId === reply.id && (
                     <button
-                      onClick={() => sendMutation.mutate({ id: reply.id, edited: editText })}
+                      onClick={() => sendMutation.mutate({ id: reply.id, edited: editText, style: styleOf(reply) })}
                       disabled={sendMutation.isPending}
                       className="flex items-center gap-1 bg-brand-500 text-white px-4 py-1.5 rounded-lg text-xs font-medium hover:bg-brand-600"
                     >
@@ -187,6 +193,27 @@ export function ReplyQueue() {
                   >
                     <X size={12} /> Dismiss
                   </button>
+                </div>
+              )}
+
+              {reply.reviewStatus === 'PENDING_HUMAN' && (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-3 text-xs text-gray-600">
+                    <label>
+                      Look:{' '}
+                      <select className="border border-gray-300 rounded px-2 py-1 bg-white" value={styleOf(reply)} onChange={(e) => setStyles((s) => ({ ...s, [reply.id]: e.target.value as 'plain' | 'branded' }))}>
+                        <option value="branded">Branded with button</option>
+                        <option value="plain">Plain</option>
+                      </select>
+                    </label>
+                    <button className="text-brand-500 hover:underline" onClick={() => setPreviewId(previewId === reply.id ? null : reply.id)}>
+                      {previewId === reply.id ? 'Hide preview' : 'Preview and test'}
+                    </button>
+                  </div>
+                  {sendMutation.isError && <p className="text-xs text-red-600">{errorText(sendMutation.error)}</p>}
+                  {previewId === reply.id && textOf(reply) && (
+                    <EmailPreview draft={{ subject: `Re: ${reply.incomingSubject}`, body: textOf(reply), style: styleOf(reply), kind: 'reply', intent: reply.aiIntent, businessName: reply.lead.businessName }} />
+                  )}
                 </div>
               )}
 

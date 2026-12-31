@@ -9,7 +9,11 @@ import { Inbox } from '@prisma/client'
 export interface SendOptions {
   to: string
   subject: string
-  body: string
+  text: string
+  html: string
+  fromName?: string
+  /** Adds the List-Unsubscribe header mail providers expect on outreach */
+  unsubscribable?: boolean
   inReplyTo?: string
   references?: string
 }
@@ -84,11 +88,12 @@ export class MailerService {
     const transporter = await this.createTransporter(inbox)
 
     const msgOptions: Parameters<typeof transporter.sendMail>[0] = {
-      from: inbox.email,
+      from: options.fromName ? { name: options.fromName, address: inbox.email } : inbox.email,
       to: options.to,
       subject: options.subject,
-      text: options.body,
-      html: options.body.replace(/\n/g, '<br>'),
+      text: options.text,
+      html: options.html,
+      ...(options.unsubscribable ? { list: { unsubscribe: `${inbox.email}?subject=unsubscribe` } } : {}),
     }
 
     if (options.inReplyTo) {

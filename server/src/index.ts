@@ -9,6 +9,7 @@ import { leadRoutes } from './routes/leads'
 import { inboxRoutes } from './routes/inboxes'
 import { replyRoutes } from './routes/replies'
 import { webhookRoutes } from './routes/webhooks'
+import { emailRoutes } from './routes/email'
 import { startScrapeWorker } from './workers/scrapeWorker'
 import { startEnrichWorker } from './workers/enrichWorker'
 import { startVerifyWorker } from './workers/verifyWorker'
@@ -31,7 +32,7 @@ async function start(): Promise<void> {
   // CORS
   await app.register(cors, {
     origin: config.nodeEnv === 'development' ? true : [config.dashboardUrl],
-    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   })
 
   // Raw body for webhook signature verification
@@ -72,6 +73,7 @@ async function start(): Promise<void> {
   await app.register(inboxRoutes)
   await app.register(replyRoutes)
   await app.register(webhookRoutes)
+  await app.register(emailRoutes)
 
   // Start BullMQ workers
   startScrapeWorker()

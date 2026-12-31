@@ -7,6 +7,7 @@ import { EmailStatusBadge, FunnelStageBadge } from '../components/ui/Badge'
 import { SocialCell, needsDm } from '../components/SocialCell'
 import { downloadCsv } from '../lib/csv'
 import { AddLeads } from '../components/AddLeads'
+import { SequenceEditor } from '../components/SequenceEditor'
 import { typeKey, useCampaignTypes } from '../lib/campaignTypes'
 import { ExternalLink, X } from 'lucide-react'
 
@@ -345,11 +346,7 @@ function Detail({ lead, actions, onClose, onSaved, onAction }: { lead: Lead; act
         ))}
       </div>
       {lead.sequences.map((s) => (
-        <div key={s.id} className="border border-gray-200 rounded-lg p-3 text-sm">
-          <div className="text-xs text-gray-400">Email {s.stepNumber} · {s.sentAt ? `sent ${new Date(s.sentAt).toLocaleDateString()}` : s.status.toLowerCase()}</div>
-          <div className="font-medium text-gray-900">{s.subject}</div>
-          <div className="whitespace-pre-wrap text-gray-600 mt-1">{s.body}</div>
-        </div>
+        <SequenceEditor key={s.id} sequence={s} campaignType={typeKey(lead.campaign)} businessName={lead.businessName} onSaved={onSaved} />
       ))}
       {lead.scrapedContext && (
         <div>

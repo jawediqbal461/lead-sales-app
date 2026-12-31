@@ -1,6 +1,6 @@
 import React from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
-import { LayoutDashboard, Megaphone, MessageSquare, Mail, Zap, LogOut } from 'lucide-react'
+import { LayoutDashboard, Megaphone, MessageSquare, Mail, Zap, LogOut, Palette } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { clearToken, getStats } from '../../api/client'
 import { STEPS } from '../../lib/steps'
@@ -13,6 +13,7 @@ const linkClass = ({ isActive }: { isActive: boolean }) =>
 const tools = [
   { to: '/replies', icon: MessageSquare, label: 'Reply Drafts' },
   { to: '/inboxes', icon: Mail, label: 'Inbox Health' },
+  { to: '/brand', icon: Palette, label: 'Brand & Emails' },
 ]
 
 export function Sidebar() {
